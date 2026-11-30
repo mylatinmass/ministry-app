@@ -6,6 +6,7 @@ import { processKlaviyoProfileSyncs } from "./klaviyo-profiles"
 import {
   processNotificationDigests,
   queueAttendanceCall,
+  queueRsvpDeadlineReminders,
   queueAssignmentReminderAlert,
   queueWeeklyAssignmentReviews,
 } from "./assignment-notifications"
@@ -270,6 +271,7 @@ export const handleReminderProcessing = async (request: Request) => {
     await queueAssignmentReminderAlert(reminder.id)
   }
 
+  const queuedRsvpDeadlines = await queueRsvpDeadlineReminders()
   const weeklyReviews = await queueWeeklyAssignmentReviews()
   const processedAlerts = await processNotificationDigests()
   const processedMessages = await processMinistryMessageDeliveries()
@@ -280,6 +282,7 @@ export const handleReminderProcessing = async (request: Request) => {
     expiredSubstitutionRequests,
     reconciledAssignments: reconciled,
     queuedAttendanceCalls,
+    queuedRsvpDeadlines,
     processedReminders: reminders.length,
     weeklyReviews,
     processedAlerts,

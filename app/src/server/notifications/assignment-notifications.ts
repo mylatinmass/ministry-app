@@ -4,6 +4,7 @@ import { sendKlaviyoAlertDue } from "./klaviyo"
 import { sendTelegramMessage } from "./telegram"
 import { sendAccountPush, sendReliableEmail } from "./delivery"
 import { shortReminder } from "./reminder-cadence"
+import { loadPendingRsvpDeadlines, RSVP_DEADLINE_REMINDER } from "./rsvp-deadlines"
 import { loadAttendanceCallRecipients, syncAttendanceCallRosters } from "../scheduling/attendance-calls"
 import {
   applyNotificationTestMetadata,
@@ -37,6 +38,7 @@ const OUTBOUND_ALERT_KINDS = new Set([
   "day_before_schedule_reminder",
   "final_schedule_reminder",
   "attendance_call_published",
+  RSVP_DEADLINE_REMINDER,
 ])
 
 const digestDelayMinutes = () => {
@@ -1666,6 +1668,75 @@ export const queueAssignmentReminderAlert = async (reminderId: string) => {
   return true
 }
 
+const groupPendingRsvps = (rows: any[]) => {
+  const groups = new Map<string, any[]>()
+  for (const row of rows) {
+    const group = groups.get(row.dedupe_key) || []
+    group.push(row)
+    groups.set(row.dedupe_key, group)
+  }
+  return groups
+}
+
+const rsvpReminderContent = (rows: any[]) => {
+  const first = rows[0]
+  const recipientName = accountName(first)
+  const events = new Map<string, { event: any; names: Set<string> }>()
+  for (const row of rows) {
+    const item = events.get(row.event_id) || { event: row, names: new Set<string>() }
+    item.names.add(row.subject_name)
+    events.set(row.event_id, item)
+  }
+  const eventCount = events.size
+  const eventLabel = eventCount === 1 ? first.event_title : `${eventCount} events`
+  const conciseMessage = `Hello ${recipientName}. RSVP due for ${eventLabel}. Check the app or email for details.`
+  const lines = [
+    `Hello ${recipientName}.`,
+    "",
+    `Please respond by ${formatAssignmentDate(first.deadline)} Eastern.`,
+    ...[...events.values()].flatMap(({ event, names }) => [
+      "",
+      event.event_title,
+      `${formatAssignmentDate(event.start_time)}${event.end_time ? `–${formatAssignmentTime(event.end_time)}` : ""} Eastern`,
+      ...(event.location ? [`Location: ${event.location}`] : []),
+      `Awaiting a response from ${[...names].join(", ")}.`,
+    ]),
+    "",
+    "Open the Ministry App to respond.",
+  ]
+  const onlyEventId = eventCount === 1 ? first.event_id : null
+  return {
+    title: eventCount === 1 ? "RSVP deadline reminder" : `RSVP due for ${eventCount} events`,
+    message: lines.join("\n"),
+    eventId: onlyEventId,
+    metadata: {
+      notificationCategory: "reminders",
+      notificationUrl: onlyEventId ? `/?event=${onlyEventId}` : "/",
+      privacySafeMessage: conciseMessage,
+      conciseMessage,
+      summaryType: "rsvp_deadline",
+      eventIds: [...events.keys()],
+    },
+  }
+}
+
+export const queueRsvpDeadlineReminders = async () => {
+  const result = await loadPendingRsvpDeadlines(getPool())
+  const groups = groupPendingRsvps(result.rows)
+  for (const [dedupeKey, rows] of groups) {
+    const recipientUserId = rows[0].recipient_user_id
+    await enqueueAlert({
+      ...rsvpReminderContent(rows),
+      subjectUserId: recipientUserId,
+      recipientUserId,
+      kind: RSVP_DEADLINE_REMINDER,
+      dedupeKey,
+      immediate: true,
+    })
+  }
+  return groups.size
+}
+
 const claimDueAlerts = async (attendanceRecipientUserId: string | null) => {
   const client = await getPool().connect()
   try {
@@ -1776,6 +1847,13 @@ const buildConciseDigest = (alerts: any[], recipientName: string) => {
     return withNotificationTestContext(
       alerts,
       alerts[0].metadata.conciseMessage,
+    )
+  }
+  if (alerts.every((alert) => alert.kind === RSVP_DEADLINE_REMINDER)) {
+    const eventIds = new Set(alerts.flatMap((alert) => alert.metadata.eventIds))
+    return withNotificationTestContext(
+      alerts,
+      `Hello ${recipientName}. RSVP due for ${eventIds.size} events. Check the app or email for details.`,
     )
   }
   if (alerts.every((alert) => alert.kind === "attendance_call_published")) {
@@ -1911,8 +1989,23 @@ export const processNotificationDigests = async (attendanceRecipientUserId: stri
       }
     }
   }
+  const deadlineKeys = hydrated.rows
+    .filter((alert) => alert.kind === RSVP_DEADLINE_REMINDER)
+    .map((alert) => alert.dedupe_key)
+  const pendingRsvps = deadlineKeys.length
+    ? groupPendingRsvps((await loadPendingRsvpDeadlines(getPool(), deadlineKeys)).rows)
+    : new Map<string, any[]>()
   const byRecipient = new Map<string, any[]>()
   for (const alert of hydrated.rows) {
+    if (alert.kind === RSVP_DEADLINE_REMINDER) {
+      const rows = pendingRsvps.get(alert.dedupe_key)
+      if (rows) {
+        const updated = rsvpReminderContent(rows)
+        alert.title = updated.title
+        alert.message = updated.message
+        alert.metadata = { ...alert.metadata, ...updated.metadata }
+      }
+    }
     const isScheduledReminder = [
       "weekly_schedule_summary",
       "day_before_schedule_reminder",
@@ -1920,7 +2013,9 @@ export const processNotificationDigests = async (attendanceRecipientUserId: stri
     ].includes(alert.kind)
     const key = isScheduledReminder
       ? `${alert.delivery_recipient_user_id}:${alert.id}`
-      : alert.delivery_recipient_user_id
+      : alert.kind === RSVP_DEADLINE_REMINDER
+        ? `${alert.delivery_recipient_user_id}:rsvp:${alert.recipient_user_id}`
+        : alert.delivery_recipient_user_id
     const rows = byRecipient.get(key) || []
     rows.push(alert)
     byRecipient.set(key, rows)
@@ -1958,6 +2053,7 @@ export const processNotificationDigests = async (attendanceRecipientUserId: stri
             : "schedule_changes")
     const categoryEnabled = (alert: any) => {
       if (!OUTBOUND_ALERT_KINDS.has(alert.kind)) return false
+      if (alert.kind === RSVP_DEADLINE_REMINDER && !pendingRsvps.has(alert.dedupe_key)) return false
       if (
         alert.kind === "attendance_call_published" &&
         alert.metadata?.attendanceClosesAt &&
@@ -2057,9 +2153,11 @@ export const processNotificationDigests = async (attendanceRecipientUserId: stri
             subject:
               emailAlerts.length === 1
                 ? emailAlerts[0].title
-                : emailAlerts.every((alert) => alert.kind === "attendance_call_published")
-                  ? `RSVP requested for ${emailAlerts.length} Ministry events`
-                  : `${emailAlerts.length} ministry updates`,
+                : emailAlerts.every((alert) => alert.kind === RSVP_DEADLINE_REMINDER)
+                  ? "RSVP deadline reminders"
+                  : emailAlerts.every((alert) => alert.kind === "attendance_call_published")
+                    ? `RSVP requested for ${emailAlerts.length} Ministry events`
+                    : `${emailAlerts.length} ministry updates`,
             text: `${buildDigest(emailAlerts)}\n\nOpen the Ministry app: ${origin}`,
             html: buildDigestHtml(emailAlerts, origin),
           })

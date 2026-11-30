@@ -1552,6 +1552,19 @@ Automatic reminder sequence:
 4. Check My Profile, then Notifications, to select your channels and reminder lead time.
 5. Open the event from the notification or from My Events to review what you are assigned to do.
 
+## Receive a reminder before an RSVP deadline
+<!-- guide: auto -->
+<!-- search: RSVP due deadline 24 hours respond pending unanswered confirm attendance -->
+
+**Purpose:** Remind members and guardians who still owe a response before an event’s RSVP deadline.
+
+### How to
+
+1. An admin sets the RSVP deadline date and time when creating or editing the event.
+2. The scheduler checks for unanswered assignments 24 hours before the deadline. Events with the same deadline are grouped into one notice per account, including linked profiles.
+3. Email lists the events, deadline, and whose responses are missing. SMS, Telegram, and push give a short prompt to check the Ministry App.
+4. Open the event and respond. A recorded response prevents another deadline reminder for that event.
+
 ## Send schedule publication, change, cancellation, and substitute notifications
 <!-- guide: auto -->
 

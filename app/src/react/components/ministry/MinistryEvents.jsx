@@ -445,6 +445,8 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
 
   React.useEffect(() => {
     loadData()
+    window.addEventListener("ministry-events-updated", loadData)
+    return () => window.removeEventListener("ministry-events-updated", loadData)
   }, [loadData])
 
   React.useEffect(() => {
@@ -2165,7 +2167,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                           )}
                         </>
                       ) : (
-                        event.status !== "cancelled" && (
+                        !["cancelled", "archived"].includes(event.status) && (
                           <button
                             type="button"
                             onClick={() =>

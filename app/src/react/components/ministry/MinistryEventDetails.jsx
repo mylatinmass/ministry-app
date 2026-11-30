@@ -105,7 +105,11 @@ const formatDutyTime = (eventStart, offsetMinutes = 0) =>
   )
 
 const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesResolved }) => {
-  const [details, setDetails] = React.useState(null)
+  const [loadedDetails, setDetails] = React.useState(null)
+  const details = loadedDetails?.id === event?.id ? loadedDetails : null
+  const [eventNameDraft, setEventNameDraft] = React.useState(null)
+  const [isDeletingEvent, setIsDeletingEvent] = React.useState(false)
+  const savedAssignmentSelections = React.useRef({})
   const [isLoading, setIsLoading] = React.useState(false)
   const [isSavingResponsibility, setIsSavingResponsibility] =
     React.useState(false)
@@ -180,6 +184,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           }
         }
       }
+      savedAssignmentSelections.current = nextSelections
       setAssignmentSelections(nextSelections)
       setMatchingConflictPreview(null)
       if (result.canSeeProtectedDetails) {
@@ -233,6 +238,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
 
   React.useEffect(() => {
     setResponsibilityForm(null)
+    setEventNameDraft(null)
     setIsEditingResponsibilities(false)
     setMessage("")
     loadDetails()
@@ -317,7 +323,61 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           (responsibility) => responsibility.canManage,
         ),
       ))
-  const canMessageParticipants = Boolean(details?.canManageEvent)
+  const canManageEvent = Boolean(details?.canManageEvent)
+  const canEditEventName = canManageEvent && eventCanChange
+  const canDeleteEvent = canManageEvent && displayedEvent.status !== "archived"
+  const canMessageParticipants = canManageEvent
+  const eventDisplayName =
+    displayedEvent.title?.trim() || displayedEvent.template_name?.trim() || "Event"
+  const newEventName = eventNameDraft?.trim()
+  const eventNameChanged = canEditEventName && eventNameDraft !== null &&
+    newEventName !== (displayedEvent.title || "").trim()
+
+  const changedAssignmentResponsibilities = new Set(
+    (details?.responsibilities || [])
+      .filter((responsibility) =>
+        responsibility.canManage &&
+        !responsibility.isPublicAssignment &&
+        responsibility.status !== "cancelled" &&
+        !isExpectedAttendanceMode(responsibility.assignmentMode),
+      )
+      .filter((responsibility) =>
+        Array.from({ length: responsibility.quantityNeeded }, (_, index) => {
+          const key = `${responsibility.id}:${index}`
+          return assignmentSelections[key]?.userId !== savedAssignmentSelections.current[key]?.userId
+        }).some(Boolean),
+      )
+      .map((responsibility) => responsibility.id),
+  )
+  const hasUnsavedChanges = eventNameChanged || changedAssignmentResponsibilities.size > 0
+
+  const deleteEvent = async () => {
+    if (!canDeleteEvent || isDeletingEvent || savingAssignmentId) return
+    if (!window.confirm(
+      `Delete “${eventDisplayName}” on ${formatDutyTime(displayedEvent.start_time)}? This removes this event from the schedule and cancels its active assignments. Event history is retained.`,
+    )) return
+    setIsDeletingEvent(true)
+    setErrorMessage("")
+    try {
+      const response = await fetch(getFunctionEndpoint("scheduling/events"), {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${window.sessionStorage.getItem(MINISTRY_SESSION_KEY)}`,
+        },
+        body: JSON.stringify({ action: "delete_event", eventId: displayedEvent.id }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.message || "Unable to delete event")
+      setDetails((current) => ({ ...current, status: "archived" }))
+      window.dispatchEvent(new Event("ministry-events-updated"))
+      closeDetails()
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setIsDeletingEvent(false)
+    }
+  }
 
   const sendParticipantMessage = async (submitEvent) => {
     submitEvent.preventDefault()
@@ -687,6 +747,11 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   }
 
   const saveAssignments = async () => {
+    if (!hasUnsavedChanges) return true
+    if (eventNameChanged && !newEventName) {
+      setErrorMessage("Enter an event name before saving.")
+      return false
+    }
     setSavingAssignmentId("batch")
     setMessage("")
     setErrorMessage("")
@@ -704,15 +769,9 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           body: JSON.stringify({
             action: "save_assignments",
             eventId: displayedEvent.id,
+            ...(eventNameChanged ? { title: newEventName } : {}),
             slots: Object.entries(assignmentSelections)
-              .filter(([slotKey]) => {
-                const responsibilityId = slotKey.split(":")[0]
-                return details?.responsibilities?.some(
-                  (responsibility) =>
-                    responsibility.id === responsibilityId &&
-                    responsibility.canManage,
-                )
-              })
+              .filter(([slotKey]) => changedAssignmentResponsibilities.has(slotKey.split(":")[0]))
               .map(([slotKey, selection]) => ({
                 responsibilityId: slotKey.split(":")[0],
                 assignmentId: selection?.assignmentId || null,
@@ -725,8 +784,10 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       if (!response.ok) {
         throw new Error(result.message || "Unable to assign member")
       }
-      setMessage(result.message)
+      setMessage("Changes saved")
+      setEventNameDraft(null)
       const refreshedDetails = await loadDetails()
+      window.dispatchEvent(new Event("ministry-events-updated"))
       if (refreshedDetails) {
         const remainingIssues = summarizeAdminIssues(
           refreshedDetails.responsibilities || [],
@@ -992,8 +1053,6 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       ).length,
     0,
   )
-  const eventDisplayName =
-    displayedEvent.template_name?.trim() || displayedEvent.title
   const eventDescription = displayedEvent.description?.trim()
   const renderEventActions = (className = "") => {
     if (!(details?.canManageEvent && onClone) && !canMessageParticipants) {
@@ -1271,12 +1330,48 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
         <section className="mt-6">
           <div className="flex items-start justify-between gap-5">
             <div className="min-w-0">
-              <h1
-                id="ministry-event-details-title"
-                className="century-font text-3xl leading-tight text-gray-950 sm:text-4xl"
-              >
-                {eventDisplayName}
-              </h1>
+              <div className="flex items-start gap-2">
+                <h1
+                  id="ministry-event-details-title"
+                  className={eventNameDraft !== null
+                    ? "sr-only"
+                    : "century-font break-words text-3xl leading-tight text-gray-950 sm:text-4xl"}
+                >
+                  {eventDisplayName}
+                </h1>
+                {canEditEventName && eventNameDraft === null && (
+                  <button
+                    type="button"
+                    onClick={() => setEventNameDraft(displayedEvent.title || eventDisplayName)}
+                    aria-label="Edit event name"
+                    title="Edit event name"
+                    className="shrink-0 rounded-lg p-2 text-[#6f4f34] hover:bg-[#fbf8f4]"
+                  >
+                    <PencilSquareIcon className="size-5" />
+                  </button>
+                )}
+              </div>
+              {canEditEventName && eventNameDraft !== null && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="min-w-0 flex-1 text-sm font-semibold text-gray-700">
+                    Event name
+                    <input
+                      autoFocus
+                      value={eventNameDraft}
+                      maxLength={250}
+                      onChange={(changeEvent) => setEventNameDraft(changeEvent.target.value)}
+                      className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-950"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setEventNameDraft(null)}
+                    className="rounded-lg px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100"
+                  >
+                    Cancel rename
+                  </button>
+                </div>
+              )}
               {eventDescription && (
                 <p className="mt-2 max-w-2xl text-sm leading-relaxed text-gray-600 sm:text-base">
                   {eventDescription}
@@ -2507,22 +2602,36 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
               ),
             )}
           </div>)}
-          {showAssignmentControls && eventCanChange && !responsibilityForm && (
-            <button
-              type="button"
-              onClick={saveAssignments}
-              disabled={savingAssignmentId === "batch"}
-              className="mt-5 w-full rounded-xl bg-[#896542] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:w-auto"
-            >
-              {savingAssignmentId === "batch" ? "Saving…" : "Save assignments"}
-            </button>
-          )}
         </section>
 
         <div className="mt-8 border-t border-gray-100 pt-5 sm:hidden">
           {renderEventActions()}
           {renderParticipantMessageComposer()}
         </div>
+        {(canDeleteEvent || (eventCanChange && showAssignmentControls)) && (
+          <footer className="mt-8 flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 pt-5">
+            {hasUnsavedChanges && (
+              <button
+                type="button"
+                onClick={saveAssignments}
+                disabled={Boolean(savingAssignmentId) || isDeletingEvent || Boolean(responsibilityForm)}
+                className="min-h-11 flex-1 rounded-xl bg-[#896542] px-5 text-sm font-semibold text-white disabled:opacity-50 sm:flex-none"
+              >
+                {savingAssignmentId === "batch" ? "Saving…" : "Save Changes"}
+              </button>
+            )}
+            {canDeleteEvent && (
+              <button
+                type="button"
+                onClick={deleteEvent}
+                disabled={isDeletingEvent || Boolean(savingAssignmentId)}
+                className="min-h-11 flex-1 rounded-xl bg-red-700 px-5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50 sm:flex-none"
+              >
+                {isDeletingEvent ? "Deleting…" : "Delete Event"}
+              </button>
+            )}
+          </footer>
+        )}
       </main>
       {renderAssignmentResponseFooter()}
     </div>

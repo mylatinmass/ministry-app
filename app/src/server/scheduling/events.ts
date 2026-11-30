@@ -6025,7 +6025,36 @@ export const updateEvent = async (
   }
 
   if (body.action === "save_assignments") {
-    return saveEventAssignments(client, context, event, body)
+    const hasTitle = Object.hasOwn(body, "title")
+    const title = hasTitle ? cleanText(body.title, 250) : event.title
+    if (hasTitle) {
+      await requireMinistryAccess(client, context.user, event.ministry_id, true)
+      if (["cancelled", "completed", "archived"].includes(event.status)) {
+        throw Object.assign(new Error("This event can no longer be renamed"), { status: 409 })
+      }
+      if (!title) {
+        throw Object.assign(new Error("Event name is required"), { status: 400 })
+      }
+      if (title !== event.title) {
+        await client.query(
+          `UPDATE events SET title = $2, version = version + 1 WHERE id = $1`,
+          [event.id, title],
+        )
+        await writeSchedulingAudit(client, context, {
+          action: "event.renamed",
+          entityType: "event",
+          entityId: event.id,
+          ministryId: event.ministry_id,
+          beforeData: { title: event.title },
+          afterData: { title },
+        })
+      }
+    }
+    if (hasTitle && Array.isArray(body.slots) && body.slots.length === 0) {
+      return { message: "Changes saved", eventIds: [event.id] }
+    }
+    const result = await saveEventAssignments(client, context, event, body)
+    return hasTitle ? { ...result, message: "Changes saved" } : result
   }
 
   if (body.action === "auto_fill_event") {
@@ -6403,8 +6432,13 @@ export const updateEvent = async (
     }
   }
 
-  if (body.action === "set_status") {
-    const status = cleanText(body.status, 30)
+  if (body.action === "set_status" || body.action === "delete_event") {
+    const deleteEvent = body.action === "delete_event"
+    if (deleteEvent && event.status === "archived") {
+      return { message: "Event deleted", eventIds: [eventId], affectedAssignmentIds: [] }
+    }
+    const status = deleteEvent ? "archived" : cleanText(body.status, 30)
+    const stopAssignments = deleteEvent || status === "cancelled"
     if (!EVENT_STATUSES.has(status)) {
       throw Object.assign(new Error("Invalid event status"), { status: 400 })
     }
@@ -6447,7 +6481,7 @@ export const updateEvent = async (
         }
       }
     }
-    const affectedAssignmentIds = status === "cancelled"
+    const affectedAssignmentIds = stopAssignments
       ? (await client.query(
           `SELECT id FROM responsibility_assignments
            WHERE event_id = $1 AND status = ANY($2)`,
@@ -6470,7 +6504,7 @@ export const updateEvent = async (
         UPDATE event_ministries
         SET schedule_status = CASE
               WHEN $2 = 'published' THEN 'published'
-              WHEN $2 = 'cancelled' THEN 'cancelled'
+              WHEN $2 = 'cancelled' OR $2 = 'archived' THEN 'cancelled'
               WHEN $2 = 'completed' THEN 'completed'
               ELSE 'generated'
             END,
@@ -6487,7 +6521,7 @@ export const updateEvent = async (
       `,
       [eventId, status, context.user.id],
     )
-    if (status === "cancelled") {
+    if (stopAssignments) {
       await client.query(
         `
           UPDATE event_responsibilities
@@ -6506,6 +6540,14 @@ export const updateEvent = async (
         `,
         [eventId],
       )
+      await client.query(
+        `UPDATE ministry_alerts
+         SET delivery_status = 'skipped', next_attempt_at = NULL, updated_at = now()
+         WHERE event_id = $1
+           AND kind IN ('attendance_call_published', 'day_before_schedule_reminder', 'final_schedule_reminder')
+           AND delivery_status IN ('pending', 'retry', 'failed')`,
+        [eventId],
+      )
     }
     await writeSchedulingAudit(client, context, {
       action: `event.${status}`,
@@ -6516,21 +6558,14 @@ export const updateEvent = async (
       afterData: { status },
     })
     return {
-      message: `Event ${status}`,
+      message: deleteEvent ? "Event deleted" : `Event ${status}`,
       eventIds: [eventId],
       publishedEventIds: status === "published" ? [eventId] : [],
       affectedAssignmentIds,
     }
   }
 
-  const templateNameResult = event.template_id
-    ? await client.query(`SELECT name FROM templates WHERE id = $1 LIMIT 1`, [
-        event.template_id,
-      ])
-    : { rows: [] }
-  const title = event.template_id
-    ? cleanText(templateNameResult.rows[0]?.name, 250) || event.title
-    : cleanText(body.title, 250)
+  const title = Object.hasOwn(body, "title") ? cleanText(body.title, 250) : event.title
   const participationType = PARTICIPATION_TYPES.has(body.participationType)
     ? body.participationType
     : event.participation_type
@@ -7256,8 +7291,8 @@ export const handleEvents = async (request: Request) => {
         }
         try {
           if (
-            body.action === "set_status" &&
-            body.status === "cancelled"
+            body.action === "delete_event" ||
+            (body.action === "set_status" && body.status === "cancelled")
           ) {
             await sendEventScheduleNotifications(
               body.eventId,

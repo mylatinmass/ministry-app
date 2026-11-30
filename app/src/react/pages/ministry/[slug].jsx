@@ -20,38 +20,47 @@ const MinistryPageContent = ({ slug: slugProp, params = {}, location = {} }) => 
   React.useEffect(() => {
     if (!slug) return undefined
 
-    const controller = new AbortController()
-    const token = window.sessionStorage.getItem(MINISTRY_SESSION_KEY)
-    const endpoint = new URL(
-      getFunctionEndpoint("ministry-detail"),
-      window.location.origin,
-    )
-    endpoint.searchParams.set("slug", slug)
+    let controller
+    const load = () => {
+      controller?.abort()
+      controller = new AbortController()
+      const { signal } = controller
+      const token = window.sessionStorage.getItem(MINISTRY_SESSION_KEY)
+      const endpoint = new URL(
+        getFunctionEndpoint("ministry-detail"),
+        window.location.origin,
+      )
+      endpoint.searchParams.set("slug", slug)
 
-    fetch(endpoint.toString(), {
-      method: "GET",
-      headers: { Authorization: `Bearer ${token}` },
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        const result = await response.json()
+      fetch(endpoint.toString(), {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      })
+        .then(async (response) => {
+          const result = await response.json()
 
-        if (!response.ok) {
-          if (response.status === 401) {
-            window.sessionStorage.removeItem(MINISTRY_SESSION_KEY)
-            window.dispatchEvent(new Event("ministry-session-expired"))
+          if (!response.ok) {
+            if (response.status === 401) {
+              window.sessionStorage.removeItem(MINISTRY_SESSION_KEY)
+              window.dispatchEvent(new Event("ministry-session-expired"))
+            }
+            throw new Error(result.message || "Unable to load ministry")
           }
-          throw new Error(result.message || "Unable to load ministry")
-        }
 
-        return result
-      })
-      .then(setData)
-      .catch((error) => {
-        if (error.name !== "AbortError") setErrorMessage(error.message)
-      })
-
-    return () => controller.abort()
+          return result
+        })
+        .then(setData)
+        .catch((error) => {
+          if (error.name !== "AbortError") setErrorMessage(error.message)
+        })
+    }
+    load()
+    window.addEventListener("ministry-events-updated", load)
+    return () => {
+      controller?.abort()
+      window.removeEventListener("ministry-events-updated", load)
+    }
   }, [slug])
 
   return (

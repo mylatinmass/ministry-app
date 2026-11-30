@@ -700,7 +700,7 @@ assert.match(eventDetails, /\["cancelled", "deleted"\]/)
 assert.match(eventDetails, /renderEventActions\("hidden shrink-0 sm:flex"\)/)
 assert.match(
   eventDetails,
-  /const canMessageParticipants = Boolean\(details\?\.canManageEvent\)/,
+  /const canManageEvent = Boolean\(details\?\.canManageEvent\)/,
 )
 assert.doesNotMatch(schedulingEvents, /event\.created_by === context\.user\.id/)
 assert.match(
@@ -721,7 +721,12 @@ assert.match(eventDetails, /isEditingResponsibilities \? "Done" : "Edit"/)
 assert.match(eventDetails, /showAssignmentControls && eventCanChange/)
 assert.match(eventDetails, /Admin attention required/)
 assert.match(eventDetails, />\s*Automate\s*</)
-assert.match(eventDetails, /Save assignments/)
+assert.match(eventDetails, /aria-label="Edit event name"/)
+assert.match(eventDetails, /hasUnsavedChanges[\s\S]{0,700}Save Changes/)
+assert.match(eventDetails, /action: "delete_event", eventId: displayedEvent.id/)
+assert.match(schedulingEvents, /hasTitle && Array.isArray\(body.slots\) && body.slots.length === 0/)
+assert.match(schedulingEvents, /await requireMinistryAccess\(client, context.user, event.ministry_id, true\)[\s\S]{0,650}action: "event.renamed"/)
+assert.match(schedulingEvents, /const status = deleteEvent \? "archived"/)
 assert.match(schedulingEvents, /responsibility\.status <> 'cancelled'/)
 assert.match(homeWorkspace, /cloneEventFromDetails/)
 assert.match(schedulingEvents, /source_event_assignees/)

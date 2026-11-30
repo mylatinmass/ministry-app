@@ -63,7 +63,7 @@ Admin only: 1. Open the event details.
 2. In Responsibilities, select Edit.
 3. Use Add Responsibility to create one, or select an existing responsibility to modify it.
 4. To remove it from active use, cancel/delete that responsibility.
-5. Save assignments or responsibility changes, then leave edit mode.
+5. Select Save Changes at the bottom to save assignment edits, then leave edit mode.
 
 ## Allow a managed child profile to become an independent account without losing history
 <!-- guide: auto -->
@@ -2725,6 +2725,18 @@ Admin only: 1. Open Templates and edit the reusable template.
 2. Review the impact preview if you remove a staffed position or change its assignment mode.
 3. Confirm the affected assignments only if those cancellations are intended, then save.
 4. Review the future events linked to that template. For a change to just one event, edit that event directly.
+
+## Rename or delete one event from Event Details
+<!-- guide: auto -->
+<!-- search: edit event name rename title change duplicate delete archive save changes -->
+
+**Purpose:** Change the name of a scheduled event or remove a duplicate from the calendar.
+
+### How to
+
+1. Open the event from Calendar or Events as a Super Admin or an admin of the event’s ministry.
+2. To rename it, select the pencil next to the event name, enter the new name, and select Save Changes at the bottom.
+3. To remove it, select Delete Event at the bottom and confirm the title and date. The app removes that occurrence from the schedule, cancels its active assignments, and keeps its history.
 
 ## Cancel an event without deleting its history
 <!-- guide: auto -->

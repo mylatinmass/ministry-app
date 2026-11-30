@@ -14,36 +14,46 @@ const MinistryHomeContent = () => {
   const [errorMessage, setErrorMessage] = React.useState("")
 
   React.useEffect(() => {
-    const controller = new AbortController()
-    const token = window.sessionStorage.getItem(MINISTRY_SESSION_KEY)
+    let controller
+    const load = () => {
+      controller?.abort()
+      controller = new AbortController()
+      const { signal } = controller
+      const token = window.sessionStorage.getItem(MINISTRY_SESSION_KEY)
 
-    fetch(getFunctionEndpoint("ministry-list"), {
-      method: "GET",
-      headers: { Authorization: `Bearer ${token}` },
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        const result = await response.json()
+      fetch(getFunctionEndpoint("ministry-list"), {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      })
+        .then(async (response) => {
+          const result = await response.json()
 
-        if (!response.ok) {
-          if (response.status === 401) {
-            window.sessionStorage.removeItem(MINISTRY_SESSION_KEY)
-            window.dispatchEvent(new Event("ministry-session-expired"))
+          if (!response.ok) {
+            if (response.status === 401) {
+              window.sessionStorage.removeItem(MINISTRY_SESSION_KEY)
+              window.dispatchEvent(new Event("ministry-session-expired"))
+            }
+            throw new Error(result.message || "Unable to load ministries")
           }
-          throw new Error(result.message || "Unable to load ministries")
-        }
 
-        return result
-      })
-      .then(setData)
-      .catch((error) => {
-        if (error.name !== "AbortError") {
-          setErrorMessage(error.message)
-        }
-      })
-      .finally(() => setIsLoading(false))
+          return result
+        })
+        .then(setData)
+        .catch((error) => {
+          if (error.name !== "AbortError") {
+            setErrorMessage(error.message)
+          }
+        })
+        .finally(() => { if (!signal.aborted) setIsLoading(false) })
 
-    return () => controller.abort()
+    }
+    load()
+    window.addEventListener("ministry-events-updated", load)
+    return () => {
+      controller?.abort()
+      window.removeEventListener("ministry-events-updated", load)
+    }
   }, [])
 
   return (

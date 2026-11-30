@@ -1,4 +1,6 @@
-type LegacyHandler = (event: any) => Promise<any>
+import { processNotificationDigests, queueAttendanceCall } from "./notifications/assignment-notifications"
+
+type LegacyHandler = (event: any, onMembershipAccepted?: (userId: string) => Promise<void>) => Promise<any>
 
 type LegacyModule = {
   handler: LegacyHandler
@@ -127,7 +129,13 @@ export const runLegacyHandler = async (name: string, request: Request) => {
   const handler = (await getHandlers())[name]
   if (!handler) return null
 
-  const result = await handler(await toEvent(request))
+  const event = await toEvent(request)
+  const result = name === "ministry-invitation-response"
+    ? await handler(event, async (userId) => {
+        await queueAttendanceCall(null, userId)
+        await processNotificationDigests(userId)
+      })
+    : await handler(event)
   const headers = new Headers(result.headers || {})
   headers.set("Cache-Control", "private, no-store, max-age=0")
 

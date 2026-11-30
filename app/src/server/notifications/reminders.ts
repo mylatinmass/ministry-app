@@ -5,6 +5,7 @@ import { verifySchedulerRequest } from "./scheduler-auth"
 import { processKlaviyoProfileSyncs } from "./klaviyo-profiles"
 import {
   processNotificationDigests,
+  queueAttendanceCall,
   queueAssignmentReminderAlert,
   queueWeeklyAssignmentReviews,
 } from "./assignment-notifications"
@@ -258,6 +259,10 @@ export const handleReminderProcessing = async (request: Request) => {
   })
   const expiredSubstitutionRequests =
     await expireAssignmentSubstitutionRequests()
+  const queuedAttendanceCalls = await queueAttendanceCall().catch((error) => {
+    console.error("Upcoming attendance calls could not be queued:", error)
+    return null
+  })
   const reconciled = await reconcileReminders()
   const reminders = await claimDueReminders()
 
@@ -274,6 +279,7 @@ export const handleReminderProcessing = async (request: Request) => {
     prioryAllocations,
     expiredSubstitutionRequests,
     reconciledAssignments: reconciled,
+    queuedAttendanceCalls,
     processedReminders: reminders.length,
     weeklyReviews,
     processedAlerts,

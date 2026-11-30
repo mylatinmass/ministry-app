@@ -30,6 +30,7 @@ import {
   loadReliabilitySummaries,
 } from "./reliability"
 import { filterAvailableMemberIds } from "./availability-rules"
+import { isAttendanceCall, syncAttendanceCallRosters } from "./attendance-calls"
 
 const EVENT_STATUSES = new Set([
   "draft",
@@ -1722,14 +1723,16 @@ export const syncAllAvailableMemberAssignments = async (
   if (!event || ["cancelled", "archived", "completed"].includes(event.status)) {
     return { added: 0, removed: 0 }
   }
+  await syncAttendanceCallRosters(client, event.id)
   const responsibilities = await client.query(
     `
       SELECT id, COALESCE(ministry_id, $2) AS ministry_id,
         assignment_mode, required_ministry_level_id, required_group_id
-      FROM event_responsibilities
+      FROM event_responsibilities responsibility
       WHERE event_id = $1
         AND assignment_mode = ANY($3)
         AND status <> 'cancelled'
+        AND NOT (${isAttendanceCall})
     `,
     [event.id, event.ministry_id, EXPECTED_ATTENDANCE_MODES],
   )
@@ -7131,19 +7134,10 @@ export const handleEvents = async (request: Request) => {
             },
           )
         }
-        const attendance = Array.isArray(body.inlineResponsibilities)
-          ? body.inlineResponsibilities.find((item: any) => item?.assignmentMode === "all_available_members")
-          : null
-        if (attendance && body.participationType !== "volunteers") {
-          const attendanceEventIds = creation.generatedSchedules.length ? publishedEventIds : creation.eventIds
-          const audience = attendance.audienceScope === "all"
-            ? "all"
-            : [body.ministryId, ...(body.participationType === "members" && Array.isArray(body.participatingMinistryIds)
-              ? body.participatingMinistryIds : [])].filter(Boolean)
-          for (const eventId of attendanceEventIds) {
-            await queueAttendanceCall(eventId, audience)
-              .catch((error) => console.error("Attendance call could not be queued:", error))
-          }
+        const attendanceEventIds = creation.generatedSchedules.length ? publishedEventIds : creation.eventIds
+        for (const eventId of attendanceEventIds) {
+          await queueAttendanceCall(eventId)
+            .catch((error) => console.error("Attendance call could not be queued:", error))
         }
         return json(
           {

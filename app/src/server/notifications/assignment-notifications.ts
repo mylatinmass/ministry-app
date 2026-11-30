@@ -4,6 +4,7 @@ import { sendKlaviyoAlertDue } from "./klaviyo"
 import { sendTelegramMessage } from "./telegram"
 import { sendAccountPush, sendReliableEmail } from "./delivery"
 import { shortReminder } from "./reminder-cadence"
+import { loadAttendanceCallRecipients, syncAttendanceCallRosters } from "../scheduling/attendance-calls"
 import {
   applyNotificationTestMetadata,
   getNotificationTestMode,
@@ -1317,57 +1318,40 @@ export const sendAssignmentChangeRequestedNotification = async (
 }
 
 export const queueAttendanceCall = async (
-  eventId: string,
-  audience: "all" | string[],
+  eventId: string | null = null,
+  userId: string | null = null,
 ) => {
-  const result = await getPool().query(
-    `
-      SELECT DISTINCT recipient.id AS recipient_user_id,
-        recipient.first_name AS recipient_first_name, recipient.last_name AS recipient_last_name,
-        event.title, event.start_time, event.location, event.ministry_id
-      FROM events event
-      JOIN ministry_accounts member ON member.status = 'active'
-        AND NOT COALESCE(member.is_volunteer_profile, false)
-      JOIN ministry_members membership ON membership.user_id = member.id
-        AND membership.status = 'active'
-      LEFT JOIN managed_profiles guardian ON guardian.child_user_id = member.id
-        AND guardian.status IN ('active', 'separation_pending')
-      JOIN ministry_accounts recipient ON recipient.id = COALESCE(guardian.guardian_user_id, member.id)
-        AND recipient.status = 'active'
-      WHERE event.id = $1 AND event.status = 'published'
-        AND (
-          ($2::BOOL AND COALESCE(event.visibility, 'public') = 'public')
-          OR (NOT $2::BOOL AND COALESCE(event.visibility, 'public') <> 'private'
-            AND membership.ministry_id = ANY($3::UUID[])
-            AND EXISTS (
-              SELECT 1 FROM event_ministries participating
-              WHERE participating.event_id = event.id AND participating.ministry_id = membership.ministry_id
-            )
-          )
-        )
-    `,
-    [eventId, audience === "all", Array.isArray(audience) ? audience : []],
-  )
+  const pool = getPool()
+  await syncAttendanceCallRosters(pool, eventId, userId)
+  const result = await loadAttendanceCallRecipients(pool, eventId, userId)
   for (const row of result.rows) {
-    const conciseMessage = `Hello ${accountName(row)}. You have a new attendance request. Check the Ministry App for details.`
+    const conciseMessage = `Hello ${accountName(row)}. Please RSVP for ${row.title} in the Ministry App.`
     await enqueueAlert({
       subjectUserId: row.recipient_user_id,
       recipientUserId: row.recipient_user_id,
       kind: "attendance_call_published",
       title: `Attendance requested: ${row.title}`,
-      message: [formatAssignmentDate(row.start_time), row.location, "Open the Ministry App for event details."].filter(Boolean).join("\n"),
-      eventId,
+      message: [
+        `Please RSVP for ${row.title}.`,
+        formatAssignmentDate(row.start_time),
+        row.location,
+        row.confirmation_deadline_at && `RSVP by ${formatAssignmentDate(row.confirmation_deadline_at)}.`,
+        "Open the Ministry App to confirm or let us know you can’t attend.",
+      ].filter(Boolean).join("\n"),
+      eventId: row.event_id,
       ministryId: row.ministry_id,
-      dedupeKey: `attendance-call:${row.recipient_user_id}:${eventId}`,
+      dedupeKey: `attendance-call:${row.recipient_user_id}:${row.event_id}`,
       metadata: {
         notificationCategory: "schedule_changes",
-        notificationUrl: `/?event=${eventId}`,
+        notificationUrl: `/?event=${row.event_id}`,
+        attendanceClosesAt: row.confirmation_deadline_at || row.start_time,
         privacySafeMessage: conciseMessage,
         conciseMessage,
       },
       immediate: true,
     })
   }
+  return result.rows.length
 }
 
 export const sendEventScheduleNotifications = async (
@@ -1682,7 +1666,7 @@ export const queueAssignmentReminderAlert = async (reminderId: string) => {
   return true
 }
 
-const claimDueAlerts = async () => {
+const claimDueAlerts = async (attendanceRecipientUserId: string | null) => {
   const client = await getPool().connect()
   try {
     await client.query("BEGIN")
@@ -1692,11 +1676,13 @@ const claimDueAlerts = async () => {
           updated_at = now()
       WHERE delivery_status = 'processing'
         AND claimed_at < now() - INTERVAL '10 minutes'
-    `)
+        AND ($1::UUID IS NULL OR (recipient_user_id = $1 AND kind = 'attendance_call_published'))
+    `, [attendanceRecipientUserId])
     const result = await client.query(`
       WITH due AS (
         SELECT id FROM ministry_alerts
-        WHERE (
+        WHERE ($1::UUID IS NULL OR (recipient_user_id = $1 AND kind = 'attendance_call_published'))
+          AND ((
             delivery_status IN ('pending', 'retry')
             AND digest_after <= now()
             AND (next_attempt_at IS NULL OR next_attempt_at <= now())
@@ -1704,7 +1690,7 @@ const claimDueAlerts = async () => {
           OR (
             delivery_status = 'failed'
             AND updated_at <= now() - INTERVAL '24 hours'
-          )
+          ))
         ORDER BY digest_after, created_at
         LIMIT 200
         FOR UPDATE SKIP LOCKED
@@ -1719,7 +1705,7 @@ const claimDueAlerts = async () => {
           updated_at = now()
       FROM due WHERE alert.id = due.id
       RETURNING alert.*
-    `)
+    `, [attendanceRecipientUserId])
     await client.query("COMMIT")
     return result.rows
   } catch (error) {
@@ -1792,6 +1778,12 @@ const buildConciseDigest = (alerts: any[], recipientName: string) => {
       alerts[0].metadata.conciseMessage,
     )
   }
+  if (alerts.every((alert) => alert.kind === "attendance_call_published")) {
+    return withNotificationTestContext(
+      alerts,
+      `Hello ${recipientName}. Please RSVP for ${alerts.length} events in the Ministry App.`,
+    )
+  }
   const eventIds = new Set(
     alerts.map((alert) => alert.event_id).filter(Boolean),
   )
@@ -1846,11 +1838,11 @@ const buildDigestHtml = (alerts: any[], origin: string) => {
     : null
   const profileCards = summaryAlert
     ? `<div style="margin:0 0 14px;padding:18px;border:1px solid #eadfd5;border-radius:12px;background:#fff">${String(summaryAlert.message || "").split("\n").map((row) => `<div style="padding:5px 0;color:#374151">${escapeHtml(row)}</div>`).join("")}</div>`
-    : alerts.map((alert) => `<div style="margin:0 0 12px;padding:16px;border:1px solid #eadfd5;border-radius:12px;background:#fff"><strong style="color:#6f4f34">${escapeHtml(alert.title)}</strong><p style="margin:8px 0 0;color:#4b5563">${escapeHtml(alert.message)}</p></div>`).join("")
+    : alerts.map((alert) => `<div style="margin:0 0 12px;padding:16px;border:1px solid #eadfd5;border-radius:12px;background:#fff"><strong style="color:#6f4f34">${escapeHtml(alert.title)}</strong><p style="margin:8px 0 0;color:#4b5563">${escapeHtml(alert.message).replaceAll("\n", "<br>")}</p></div>`).join("")
   return `<!doctype html><html><body style="margin:0;background:#f7f3ef;font-family:Arial,sans-serif;color:#1f2937"><div style="max-width:640px;margin:auto;padding:28px 18px"><h1 style="margin:0 0 18px;color:#6f4f34;font-size:26px">${escapeHtml(summaryAlert?.title || "Ministry Update")}</h1>${testNotice}${profileCards}<p style="margin:24px 0 0;text-align:center"><a href="${escapeHtml(origin)}" style="display:inline-block;padding:13px 20px;border-radius:9px;background:#f97316;color:#fff;font-weight:700;text-decoration:none">Open Ministry App</a></p><p style="margin:18px 0 0;color:#6b7280;font-size:12px;text-align:center">Open the app for dates, duties, messages, and request details.</p></div></body></html>`
 }
 
-export const processNotificationDigests = async () => {
+export const processNotificationDigests = async (attendanceRecipientUserId: string | null = null) => {
   if (!deliveryAllowed()) return 0
   const dueRecipients = await getPool().query(
     `
@@ -1859,13 +1851,15 @@ export const processNotificationDigests = async () => {
       WHERE delivery_status IN ('pending', 'retry')
         AND digest_after <= now()
         AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+        AND ($1::UUID IS NULL OR (recipient_user_id = $1 AND kind = 'attendance_call_published'))
     `,
+    [attendanceRecipientUserId],
   )
   assertRecipientBatchWithinLimit(
     "Outbound Ministry notification batch",
     Number(dueRecipients.rows[0]?.recipient_count || 0),
   )
-  const claimed = await claimDueAlerts()
+  const claimed = await claimDueAlerts(attendanceRecipientUserId)
   if (!claimed.length) return 0
   const ids = claimed.map((alert: any) => alert.id)
   const notificationTestMode = await getNotificationTestMode()
@@ -1965,6 +1959,11 @@ export const processNotificationDigests = async () => {
     const categoryEnabled = (alert: any) => {
       if (!OUTBOUND_ALERT_KINDS.has(alert.kind)) return false
       if (
+        alert.kind === "attendance_call_published" &&
+        alert.metadata?.attendanceClosesAt &&
+        new Date(alert.metadata.attendanceClosesAt).getTime() <= Date.now()
+      ) return false
+      if (
         alert.kind === "day_before_schedule_reminder" &&
         alert.metadata?.eventDate &&
         alert.metadata.eventDate <= localDate
@@ -2058,7 +2057,9 @@ export const processNotificationDigests = async () => {
             subject:
               emailAlerts.length === 1
                 ? emailAlerts[0].title
-                : `${emailAlerts.length} ministry updates`,
+                : emailAlerts.every((alert) => alert.kind === "attendance_call_published")
+                  ? `RSVP requested for ${emailAlerts.length} Ministry events`
+                  : `${emailAlerts.length} ministry updates`,
             text: `${buildDigest(emailAlerts)}\n\nOpen the Ministry app: ${origin}`,
             html: buildDigestHtml(emailAlerts, origin),
           })

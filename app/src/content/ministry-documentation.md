@@ -225,6 +225,8 @@ Parent/guardian: 1. Open My Profile.
 3. Choose All members of selected ministries, or All members when your role allows chapel-wide delivery. An event that accepts members and public volunteers uses the lead ministry for ministry-scoped attendance calls.
 4. Add required positions only for actual staffed roles. For a Schola-only event, leave the other ministry positions out and use the attendance call for the choir.
 5. Select Publish Event. The app queues one notice per recipient account for this event, including a combined notice for linked profiles.
+6. Open the event’s Attendance roster to review replies. Members in the selected audience can RSVP even if their availability or another duty overlaps the event.
+7. When a member joins, the app adds them to upcoming attendance calls that are still open and queues their RSVP notice.
 
 ## Edit or clone an event and make weekly copies
 <!-- guide: auto -->

@@ -161,7 +161,7 @@ const validateAccountFields = (body) => {
   return { username, firstName, lastName, phone, password }
 }
 
-const acceptInvitation = async (client, token, body, jwtSecret) => {
+const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAccepted) => {
   const initialInvitation = await getInvitationByToken(client, token)
   if (!initialInvitation) return jsonResponse(404, { message: "Invitation not found" })
   if (initialInvitation.status !== "pending") {
@@ -417,6 +417,12 @@ const acceptInvitation = async (client, token, body, jwtSecret) => {
     }
     await client.query("COMMIT")
 
+    try {
+      await onMembershipAccepted?.(userId)
+    } catch (error) {
+      console.error("Membership activated but attendance notifications could not be processed:", error)
+    }
+
     return jsonResponse(200, {
       success: true,
       status: "accepted",
@@ -437,7 +443,7 @@ const acceptInvitation = async (client, token, body, jwtSecret) => {
   }
 }
 
-const handler = async (event) => {
+const handler = async (event, onMembershipAccepted) => {
   if (!["GET", "POST"].includes(event.httpMethod)) {
     return jsonResponse(405, { message: "Method not allowed" })
   }
@@ -476,7 +482,7 @@ const handler = async (event) => {
       return await declineInvitation(client, token)
     }
     if (body.action === "accept") {
-      return await acceptInvitation(client, token, body, jwtSecret)
+      return await acceptInvitation(client, token, body, jwtSecret, onMembershipAccepted)
     }
     return jsonResponse(400, { message: "Choose accept or decline" })
   } catch (error) {

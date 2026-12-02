@@ -553,6 +553,7 @@ Automatic behavior: 1. Open an event date that has Ordo data.
 2. Open Event Details and choose Copy link under Volunteer signup link. For an older event without a link, select Open volunteer signup first.
 3. The volunteer opens the shared link and enters their full name and either an email address or a phone number.
 4. The volunteer selects the event updates they want and submits the signup. The event organizer can view the contact information on the roster.
+5. A volunteer with a Ministry account can find the signup in Events → My Events when the signup email or phone number uniquely matches their account.
 
 ## Create recurring or one-time volunteer shifts and tasks with work windows, headcount, qualifications, age rules, and restricted instructions
 <!-- guide: auto -->
@@ -2846,6 +2847,19 @@ Admin only: 1. Open the event details and enable the intended public volunteer o
 2. Review the public title, description, responsibilities, privacy level, and contact fields.
 3. Publish the approved event and copy the volunteer link.
 4. Test the public link before sharing it with the intended audience.
+
+## Add a position to the public volunteer signup page
+<!-- guide: auto -->
+<!-- search: public role volunteer positions specific assignment slots signup -->
+
+**Purpose:** Let guests sign up for a particular job through the event’s public link.
+
+### How to
+
+1. Open Event Details for an event that accepts volunteers and select Edit under Responsibilities.
+2. Select Add responsibility and choose Public volunteers under Who can fill this?
+3. Enter the position name, number of spots, and a description guests can see. Select Add responsibility.
+4. Open the event’s Volunteer signup link to check the new position and share it.
 
 ## Approve a one-time volunteer without granting ministry membership
 <!-- guide: auto -->

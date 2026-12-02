@@ -1,5 +1,6 @@
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
+const { guestVolunteerCalendarAssignments } = require("./helper/guest-volunteer-events")
 const {
   getMinistryIdentityContext,
   getMinistryTokenPayload,
@@ -275,6 +276,8 @@ const handler = async (event) => {
               'interested', 'pending', 'assigned', 'confirmed',
               'change_requested', 'completed'
             )
+          UNION ALL
+          SELECT guest.* FROM (${guestVolunteerCalendarAssignments}) AS guest
         `,
         [context.actor.id]
       ),

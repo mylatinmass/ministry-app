@@ -2306,10 +2306,12 @@ const createEventFromStructure = async (
           relative_start_minutes,
           instructions,
           sort_order,
-          status
+          status,
+          is_public_assignment,
+          unlimited_capacity
         )
         VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'open'
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'open', $18, $19
         )
       `,
       [
@@ -2330,6 +2332,8 @@ const createEventFromStructure = async (
         Number(responsibility.relative_start_minutes) || 0,
         responsibility.instructions || null,
         Number(responsibility.sort_order) || 0,
+        Boolean(responsibility.is_public_assignment),
+        Boolean(responsibility.unlimited_capacity),
       ],
     )
   }
@@ -4364,6 +4368,9 @@ const cloneEvent = async (
       quantity_needed: responsibility.quantity_needed,
       approval_required: responsibility.approval_required,
       is_required: responsibility.is_required,
+      is_public_assignment: responsibility.is_public_assignment,
+      unlimited_capacity: responsibility.unlimited_capacity,
+      substitution_allowed: responsibility.substitution_allowed,
       required_ministry_level_id:
         responsibility.required_ministry_level_id,
       required_group_id: responsibility.required_group_id,
@@ -4379,6 +4386,9 @@ const cloneEvent = async (
   if (body.copySourceRoster !== false) {
     structure.responsibilities.push({
       id: null,
+      is_public_assignment: false,
+      unlimited_capacity: false,
+      substitution_allowed: false,
       ministry_id: source.ministry_id,
       name: "Expected source event roster",
       description: `Members assigned to ${source.title} are expected to attend unless unavailable.`,
@@ -5572,6 +5582,17 @@ const validateRequiredGroup = async (
   }
 }
 
+const normalizeResponsibilityForAudience = (body: any, isPublicAssignment: boolean) =>
+  normalizeEventResponsibility(isPublicAssignment ? {
+    ...body,
+    assignmentMode: "standard",
+    isRequired: false,
+    substitutionAllowed: false,
+    requiredLevelId: null,
+    requiredGroupId: null,
+    preferredAssigneeUserId: null,
+  } : body)
+
 const mutateEventResponsibility = async (
   client: PoolClient,
   context: any,
@@ -5586,30 +5607,38 @@ const mutateEventResponsibility = async (
   }
 
   if (body.action === "add_responsibility") {
-    const ministryId = cleanText(body.ministryId, 100)
-    if (!ministryId) {
+    const isPublicAssignment = body.isPublicAssignment === true
+    const ministryId = isPublicAssignment ? null : cleanText(body.ministryId, 100)
+    if (isPublicAssignment) {
+      await requireMinistryAccess(client, context.user, event.ministry_id, true)
+      if (!["volunteers", "both"].includes(event.participation_type) || event.visibility === "private") {
+        throw Object.assign(new Error("This event does not accept public volunteers"), { status: 400 })
+      }
+    } else if (!ministryId) {
       throw Object.assign(new Error("Ministry is required"), { status: 400 })
     }
-    await requireMinistryAccess(client, context.user, ministryId, true)
-    const participantResult = await client.query(
-      `
-        SELECT ministry_id
-        FROM event_ministries
-        WHERE event_id = $1
-          AND ministry_id = $2
-          AND schedule_status <> 'cancelled'
-        FOR UPDATE
-      `,
-      [event.id, ministryId],
-    )
-    if (!participantResult.rowCount) {
-      throw Object.assign(
-        new Error("This ministry is not participating in the event"),
-        { status: 400 },
+    if (ministryId) {
+      await requireMinistryAccess(client, context.user, ministryId, true)
+      const participantResult = await client.query(
+        `
+          SELECT ministry_id
+          FROM event_ministries
+          WHERE event_id = $1
+            AND ministry_id = $2
+            AND schedule_status <> 'cancelled'
+          FOR UPDATE
+        `,
+        [event.id, ministryId],
       )
+      if (!participantResult.rowCount) {
+        throw Object.assign(
+          new Error("This ministry is not participating in the event"),
+          { status: 400 },
+        )
+      }
     }
 
-    const input = normalizeEventResponsibility(body)
+    const input = normalizeResponsibilityForAudience(body, isPublicAssignment)
     if (
       input.assignmentMode === "all_active_members" &&
       !["owner", "super_admin"].includes(context.user.global_role)
@@ -5619,16 +5648,10 @@ const mutateEventResponsibility = async (
         { status: 403 },
       )
     }
-    await validateRequiredMinistryLevel(
-      client,
-      input.requiredLevelId,
-      ministryId,
-    )
-    await validateRequiredGroup(
-      client,
-      input.requiredGroupId,
-      ministryId,
-    )
+    if (ministryId) {
+      await validateRequiredMinistryLevel(client, input.requiredLevelId, ministryId)
+      await validateRequiredGroup(client, input.requiredGroupId, ministryId)
+    }
     const createdResult = await client.query(
       `
         INSERT INTO event_responsibilities (
@@ -5648,7 +5671,9 @@ const mutateEventResponsibility = async (
           relative_start_minutes,
           instructions,
           sort_order,
-          status
+          status,
+          is_public_assignment,
+          description
         )
         VALUES (
           $1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
@@ -5656,9 +5681,9 @@ const mutateEventResponsibility = async (
             SELECT COALESCE(max(sort_order), -1) + 1
             FROM event_responsibilities
             WHERE event_id = $1
-              AND ministry_id = $2
+              AND ministry_id IS NOT DISTINCT FROM $2::UUID
           ),
-          'open'
+          'open', $15, $16
         )
         RETURNING *
       `,
@@ -5676,12 +5701,16 @@ const mutateEventResponsibility = async (
         input.requiredLevelId,
         input.requiredGroupId,
         input.relativeStartMinutes,
-        input.instructions,
+        isPublicAssignment ? null : input.instructions,
+        isPublicAssignment,
+        isPublicAssignment ? input.instructions : null,
       ],
     )
     const created = createdResult.rows[0]
-    await syncAllAvailableMemberAssignments(client, context, event.id)
-    await markEventMinistryChanged(client, event.id, ministryId)
+    if (ministryId) {
+      await syncAllAvailableMemberAssignments(client, context, event.id)
+      await markEventMinistryChanged(client, event.id, ministryId)
+    }
     await writeSchedulingAudit(client, context, {
       action: "event_responsibility.created",
       entityType: "event_responsibility",
@@ -5728,10 +5757,10 @@ const mutateEventResponsibility = async (
       status: 404,
     })
   }
+  const isPublicAssignment = responsibility.is_public_assignment
   await requireMinistryAccess(
-    client,
-    context.user,
-    responsibility.ministry_id,
+    client, context.user,
+    isPublicAssignment ? event.ministry_id : responsibility.ministry_id,
     true,
   )
   if (responsibility.status === "cancelled") {
@@ -5741,7 +5770,7 @@ const mutateEventResponsibility = async (
   }
 
   if (body.action === "update_responsibility") {
-    const input = normalizeEventResponsibility(body)
+    const input = normalizeResponsibilityForAudience(body, isPublicAssignment)
     if (
       input.assignmentMode === "all_active_members" &&
       !["owner", "super_admin"].includes(context.user.global_role)
@@ -5792,6 +5821,7 @@ const mutateEventResponsibility = async (
             AND COALESCE(future_event.recurrence_anchor_at, future_event.start_time) > $2
             AND future_event.status IN ('draft', 'published')
             AND responsibility.status <> 'cancelled'
+            AND responsibility.is_public_assignment = $8
             AND (
               ($3::UUID IS NOT NULL
                 AND responsibility.template_responsibility_id = $3)
@@ -5815,6 +5845,7 @@ const mutateEventResponsibility = async (
           responsibility.sort_order,
           responsibility.name,
           responsibility.responsibility_type,
+          isPublicAssignment,
         ],
       )
       responsibilitiesToUpdate = [
@@ -5825,6 +5856,7 @@ const mutateEventResponsibility = async (
 
     for (const target of responsibilitiesToUpdate) {
       if (
+        !target.unlimited_capacity &&
         !EXPECTED_ATTENDANCE_MODES.includes(input.assignmentMode) &&
         input.assignmentMode === target.assignment_mode &&
         input.quantityNeeded < Number(target.assigned_quantity)
@@ -5853,7 +5885,8 @@ const mutateEventResponsibility = async (
               required_ministry_level_id = $10,
               required_group_id = $11,
               relative_start_minutes = $12,
-              instructions = $13,
+              instructions = CASE WHEN is_public_assignment THEN instructions ELSE $13 END,
+              description = CASE WHEN is_public_assignment THEN $13 ELSE description END,
               updated_at = now()
           WHERE id = $1
           RETURNING *
@@ -5884,12 +5917,10 @@ const mutateEventResponsibility = async (
           [target.id],
         )
       }
-      await syncAllAvailableMemberAssignments(client, context, target.event_id)
-      await markEventMinistryChanged(
-        client,
-        target.event_id,
-        target.ministry_id,
-      )
+      if (!isPublicAssignment) {
+        await syncAllAvailableMemberAssignments(client, context, target.event_id)
+        await markEventMinistryChanged(client, target.event_id, target.ministry_id)
+      }
       await writeSchedulingAudit(client, context, {
         action: "event_responsibility.updated",
         entityType: "event_responsibility",
@@ -5928,11 +5959,9 @@ const mutateEventResponsibility = async (
     `,
     [responsibilityId],
   )
-  await markEventMinistryChanged(
-    client,
-    event.id,
-    responsibility.ministry_id,
-  )
+  if (!isPublicAssignment) {
+    await markEventMinistryChanged(client, event.id, responsibility.ministry_id)
+  }
   await writeSchedulingAudit(client, context, {
     action: "event_responsibility.cancelled",
     entityType: "event_responsibility",

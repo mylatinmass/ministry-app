@@ -327,6 +327,10 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const canEditEventName = canManageEvent && eventCanChange
   const canDeleteEvent = canManageEvent && displayedEvent.status !== "archived"
   const canMessageParticipants = canManageEvent
+  const canAddPublicVolunteer = canManageEvent &&
+    displayedEvent.visibility !== "private" &&
+    ["volunteers", "both"].includes(displayedEvent.participation_type)
+  const editingPublicVolunteer = responsibilityForm?.ministryId === "public_volunteers"
   const eventDisplayName =
     displayedEvent.title?.trim() || displayedEvent.template_name?.trim() || "Event"
   const newEventName = eventNameDraft?.trim()
@@ -428,7 +432,10 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     setErrorMessage("")
     setResponsibilityForm({
       ...blankResponsibility,
-      ministryId: manageableMinistries[0]?.ministryId || "",
+      ministryId: canAddPublicVolunteer &&
+        (displayedEvent.participation_type === "volunteers" || !manageableMinistries.length)
+        ? "public_volunteers"
+        : manageableMinistries[0]?.ministryId || "",
     })
   }
 
@@ -437,7 +444,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     setErrorMessage("")
     setResponsibilityForm({
       responsibilityId: responsibility.id,
-      ministryId: responsibility.ministryId,
+      ministryId: responsibility.isPublicAssignment ? "public_volunteers" : responsibility.ministryId,
       name: responsibility.name,
       responsibilityType: responsibility.responsibilityType,
       assignmentMode: responsibility.assignmentMode || "standard",
@@ -449,7 +456,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       requiredLevelId: responsibility.requiredLevelId || "",
       requiredGroupId: responsibility.requiredGroupId || "",
       relativeStartMinutes: responsibility.relativeStartMinutes,
-      instructions: responsibility.instructions,
+      instructions: responsibility.isPublicAssignment ? responsibility.description : responsibility.instructions,
     })
   }
 
@@ -620,6 +627,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
             eventId: displayedEvent.id,
             updateScope,
             ...responsibilityForm,
+            isPublicAssignment: editingPublicVolunteer,
           }),
         },
       )
@@ -1004,10 +1012,12 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   )
   const groupedResponsibilities = activeResponsibilities.reduce(
     (groups, responsibility) => {
-      const key = responsibility.ministryId || "unassigned"
+      const key = responsibility.isPublicAssignment
+      ? "public_volunteers"
+      : responsibility.ministryId || "unassigned"
       if (!groups[key]) {
         groups[key] = {
-          ministryName: responsibility.ministryName || ministryName,
+          ministryName: responsibility.isPublicAssignment ? "Public volunteers" : responsibility.ministryName || ministryName,
           items: [],
         }
       }
@@ -2028,21 +2038,28 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                   />
                 </label>
                 <label className="text-sm font-semibold text-gray-700">
-                  Ministry
+                  Who can fill this?
                   <select
                     value={responsibilityForm.ministryId}
-                    onChange={(event) =>
-                      updateResponsibilityField(
-                        "ministryId",
-                        event.target.value,
-                      )
-                    }
+                    onChange={(event) => {
+                      const ministryId = event.target.value
+                      setResponsibilityForm((current) => ({
+                        ...current,
+                        ministryId,
+                        requiredLevelId: "",
+                        requiredGroupId: "",
+                        assignmentMode: ministryId === "public_volunteers" ? "standard" : current.assignmentMode,
+                      }))
+                    }}
                     required
                     disabled={Boolean(
                       responsibilityForm.responsibilityId,
                     )}
                     className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 font-normal disabled:bg-gray-50"
                   >
+                    {(canAddPublicVolunteer || editingPublicVolunteer) && (
+                      <option value="public_volunteers">Public volunteers</option>
+                    )}
                     {manageableMinistries.map((ministry) => (
                       <option
                         key={ministry.ministryId}
@@ -2071,6 +2088,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     <option value="time_slot">Time slot</option>
                   </select>
                 </label>
+                {!editingPublicVolunteer && (
                 <label className="text-sm font-semibold text-gray-700">
                   Assignment mode
                   <select
@@ -2112,6 +2130,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     )}
                   </select>
                 </label>
+                )}
                 <label className="text-sm font-semibold text-gray-700">
                   Quantity
                   <input
@@ -2130,6 +2149,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     className="mt-2 h-10 w-full rounded-lg border border-gray-200 px-3 font-normal"
                   />
                 </label>
+                {!editingPublicVolunteer && (
                 <label className="text-sm font-semibold text-gray-700">
                   Required ministry level
                   <select
@@ -2156,6 +2176,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                       ))}
                   </select>
                 </label>
+                )}
                 {(details?.groups || []).filter((group) => group.ministryId === responsibilityForm.ministryId).length > 0 && (
                   <label className="text-sm font-semibold text-gray-700">
                     Required group
@@ -2195,7 +2216,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                   </select>
                 </label>
                 <label className="text-sm font-semibold text-gray-700 sm:col-span-2">
-                  Instructions
+                  {editingPublicVolunteer ? "Description on the public signup page" : "Instructions"}
                   <input
                     value={responsibilityForm.instructions}
                     onChange={(event) =>
@@ -2208,6 +2229,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                   />
                 </label>
                 <div className="flex flex-wrap gap-4 sm:col-span-2">
+                  {!editingPublicVolunteer && (
                   <label className="flex items-center gap-2 text-sm text-gray-600">
                     <input
                       type="checkbox"
@@ -2222,6 +2244,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     />
                     Required responsibility
                   </label>
+                  )}
                   <label className="flex items-center gap-2 text-sm text-gray-600">
                     <input
                       type="checkbox"
@@ -2236,6 +2259,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     />
                     Leader approval required
                   </label>
+                  {!editingPublicVolunteer && (
                   <label className="flex items-center gap-3 text-sm font-semibold text-gray-600">
                     <button
                       type="button"
@@ -2264,6 +2288,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     </button>
                     SUB
                   </label>
+                  )}
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">

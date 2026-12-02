@@ -26,15 +26,15 @@ Use this file as the canonical source for the in-app Support → Documentation p
 4. choose ministries, occurrence, weekday, and unavailable time or All day.
 5. Create Exclusion Rule.
 
-## Add public-event volunteer RSVP and volunteer profiles
+## Share a public volunteer signup link
 <!-- guide: auto -->
 
-**Purpose:** Lower the barrier to public volunteering, preserve contact and consent information, and connect repeat volunteers to a reusable profile without granting ministry access.
+**Purpose:** Give guests a way to volunteer for a single event and share their contact information with the organizer.
 
 ### How to
 
 1. Open the volunteer-enabled event.
-2. Publish the event and select Copy Volunteer Link.
+2. Publish the event and select Copy link under Volunteer signup link.
 3. Share the link with the intended audience.
 4. The visitor opens the link and selects an available responsibility.
 5. The visitor enters the requested contact details and submits the RSVP.
@@ -549,11 +549,10 @@ Automatic behavior: 1. Open an event date that has Ordo data.
 
 ### How to
 
-For an event volunteer without a Ministry account: 1. Open the public event registration link.
-2. Enter the volunteer's name and contact information.
-3. Give consent for the event-related communication channel.
-4. Submit the registration; no Ministry membership or login is required.
-5. The volunteer receives alerts only for that registered event and does not receive ministry-wide member messages.
+1. As an event admin, publish a public event that accepts volunteers.
+2. Open Event Details and choose Copy link under Volunteer signup link. For an older event without a link, select Open volunteer signup first.
+3. The volunteer opens the shared link and enters their full name and either an email address or a phone number.
+4. The volunteer selects the event updates they want and submits the signup. The event organizer can view the contact information on the roster.
 
 ## Create recurring or one-time volunteer shifts and tasks with work windows, headcount, qualifications, age rules, and restricted instructions
 <!-- guide: auto -->

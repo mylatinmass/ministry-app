@@ -1664,6 +1664,18 @@ const fillAndReviewAutomaticSchedule = async (
   }
 }
 
+const defaultVolunteerSignupCode = (eventId: string) => `event-${eventId}`
+
+const openDefaultVolunteerSignup = (client: PoolClient, eventId: string) =>
+  client.query(
+    `UPDATE events
+     SET signup_code = $2, signup_open = true
+     WHERE id = $1 AND signup_code IS NULL
+       AND status = 'published' AND COALESCE(visibility, 'public') = 'public'
+       AND participation_type IN ('volunteers', 'both') AND end_time > now()`,
+    [eventId, defaultVolunteerSignupCode(eventId)],
+  )
+
 const ensureDefaultGeneralVolunteer = async (
   client: PoolClient,
   eventId: string,
@@ -2324,6 +2336,7 @@ const createEventFromStructure = async (
 
   if (["volunteers", "both"].includes(resolvedParticipationType)) {
     await ensureDefaultGeneralVolunteer(client, eventId)
+    await openDefaultVolunteerSignup(client, eventId)
   }
 
   await writeSchedulingAudit(client, context, {
@@ -2792,6 +2805,8 @@ const loadEventDetails = async (
             assignment.outcome_recorded_at,
             assignment.outcome_note,
             assignment.volunteer_name,
+            assignment.volunteer_email,
+            assignment.volunteer_phone,
             assignment.signup_source,
             assignment.created_at,
             (
@@ -3127,6 +3142,9 @@ const loadEventDetails = async (
       isVolunteer:
         assignment.signup_source === "public_link" ||
         Boolean(assignment.is_volunteer_profile),
+      ...(canManageEvent && assignment.signup_source === "public_link"
+        ? { volunteerEmail: assignment.volunteer_email, volunteerPhone: assignment.volunteer_phone }
+        : {}),
       status: assignment.status,
       quantity: Number(assignment.quantity),
       confirmedAt: assignment.confirmed_at,
@@ -4121,7 +4139,7 @@ const configureVolunteerSignup = async (
       { status: 409 },
     )
   }
-  const code = normalizeSignupCode(body.signupCode)
+  const code = normalizeSignupCode(body.signupCode) || event.signup_code || defaultVolunteerSignupCode(event.id)
   const signupOpen = body.signupOpen === true
   const generalVolunteerUnlimited = body.generalVolunteerUnlimited !== false
   const parsedGeneralVolunteerLimit = Number.parseInt(
@@ -4151,6 +4169,9 @@ const configureVolunteerSignup = async (
       new Error("Choose 4–64 lowercase letters, numbers, or hyphens for the link"),
       { status: 400 },
     )
+  }
+  if (signupOpen && event.visibility === "private") {
+    throw Object.assign(new Error("Private events cannot open a public volunteer signup"), { status: 409 })
   }
   if (signupOpen && event.status !== "published") {
     throw Object.assign(new Error("Publish the event before opening volunteer signups"), {
@@ -6405,6 +6426,7 @@ export const updateEvent = async (
     )
     if (["volunteers", "both"].includes(structure.template.participation_type)) {
       await ensureDefaultGeneralVolunteer(client, eventId)
+      await openDefaultVolunteerSignup(client, eventId)
     }
     await syncAllAvailableMemberAssignments(client, context, eventId)
     await writeSchedulingAudit(client, context, {
@@ -6521,6 +6543,9 @@ export const updateEvent = async (
       `,
       [eventId, status, context.user.id],
     )
+    if (status === "published") {
+      await openDefaultVolunteerSignup(client, eventId)
+    }
     if (stopAssignments) {
       await client.query(
         `
@@ -6745,6 +6770,7 @@ export const updateEvent = async (
       }
       if (["volunteers", "both"].includes(participationType)) {
         await ensureDefaultGeneralVolunteer(client, affectedEvent.id)
+        await openDefaultVolunteerSignup(client, affectedEvent.id)
       }
       await writeSchedulingAudit(client, context, {
         action: "event.recurrence_rule_changed",
@@ -6863,6 +6889,7 @@ export const updateEvent = async (
   await replaceEventRooms(client, eventId, roomIds, context.actor.id)
   if (["volunteers", "both"].includes(participationType)) {
     await ensureDefaultGeneralVolunteer(client, eventId)
+    await openDefaultVolunteerSignup(client, eventId)
   }
   await writeSchedulingAudit(client, context, {
     action: "event.updated",

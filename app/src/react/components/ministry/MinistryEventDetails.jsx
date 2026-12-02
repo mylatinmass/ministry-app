@@ -978,8 +978,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     }
   }
 
-  const volunteerUrl = signupCode
-    ? `${window.location.origin}/volunteer/${signupCode}`
+  const volunteerUrl = displayedEvent.signup_code
+    ? `${window.location.origin}/volunteer/${displayedEvent.signup_code}`
     : ""
   const parsedGeneralVolunteerLimit = Number(generalVolunteerLimit)
   const generalVolunteerCapacityValid =
@@ -990,8 +990,12 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
 
   const copyVolunteerUrl = async () => {
     if (!volunteerUrl) return
-    await navigator.clipboard.writeText(volunteerUrl)
-    setMessage("Volunteer link copied")
+    try {
+      await navigator.clipboard.writeText(volunteerUrl)
+      setMessage("Volunteer link copied")
+    } catch {
+      setErrorMessage("Could not copy the link. Select the signup URL to copy it.")
+    }
   }
 
   const activeResponsibilities = (details?.responsibilities || []).filter(
@@ -1425,6 +1429,101 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           </p>
         )}
 
+        {details?.canManageEvent &&
+          ["volunteers", "both"].includes(displayedEvent.participation_type) &&
+          displayedEvent.visibility !== "private" &&
+          ["draft", "published"].includes(displayedEvent.status) && (
+            <section className="mt-8 rounded-2xl border border-[#d8c7b8] bg-[#fbf8f4] p-5">
+              <div className="flex items-start gap-3">
+                <span className="rounded-xl bg-white p-2 text-[#896542]">
+                  <LinkIcon className="size-5" />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#896542]">
+                    Public volunteers
+                  </p>
+                  <h2 className="mt-1 century-font text-2xl text-gray-950">
+                    Volunteer signup link
+                  </h2>
+                  <p className="mt-1 text-sm text-gray-600">
+                    Share this link so guests can sign up with their name and email or phone.
+                  </p>
+                </div>
+              </div>
+              <label className="mt-5 block text-sm font-semibold text-gray-700">
+                Public URL
+                <div className="mt-2 flex rounded-xl border border-gray-200 bg-white focus-within:border-[#896542]">
+                  <span className="hidden items-center border-r border-gray-100 px-3 text-sm text-gray-400 sm:flex">
+                    {window.location.origin}/volunteer/
+                  </span>
+                  <input
+                    value={signupCode}
+                    onChange={(event) =>
+                      setSignupCode(
+                        event.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9-]/g, "-")
+                          .replace(/-+/g, "-"),
+                      )
+                    }
+                    minLength={4}
+                    maxLength={64}
+                    placeholder="Generated automatically when saved"
+                    className="h-11 min-w-0 flex-1 rounded-xl px-3 font-normal outline-none"
+                  />
+                </div>
+              </label>
+              <fieldset className="mt-5 rounded-xl border border-[#e8ddd3] bg-white p-4">
+                <legend className="px-2 text-sm font-semibold text-gray-700">General Volunteer spots</legend>
+                <p className="text-sm text-gray-500">Volunteers choose this when their specific task will be assigned by email or during the event.</p>
+                <div className="mt-3 flex flex-wrap gap-4">
+                  <label className="flex items-center gap-2 text-sm font-semibold text-gray-700"><input type="radio" name="eventGeneralVolunteerCapacity" checked={generalVolunteerUnlimited} onChange={() => setGeneralVolunteerUnlimited(true)} className="size-4 accent-[#896542]" />Unlimited</label>
+                  <label className="flex items-center gap-2 text-sm font-semibold text-gray-700"><input type="radio" name="eventGeneralVolunteerCapacity" checked={!generalVolunteerUnlimited} onChange={() => setGeneralVolunteerUnlimited(false)} className="size-4 accent-[#896542]" />Custom limit</label>
+                </div>
+                {!generalVolunteerUnlimited && (
+                  <label className="mt-3 block max-w-48 text-sm font-semibold text-gray-700">Number of spots<input type="number" min="1" max="10000" required value={generalVolunteerLimit} onChange={(event) => setGeneralVolunteerLimit(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
+                )}
+              </fieldset>
+              {displayedEvent.signup_code && (
+                <a href={volunteerUrl} target="_blank" rel="noreferrer" className="mt-3 block break-all rounded-lg bg-white px-3 py-2 text-sm text-[#6f4f34] underline">
+                  {volunteerUrl}
+                </a>
+              )}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isSavingSignup || (signupCode !== "" && signupCode.length < 4) || !generalVolunteerCapacityValid}
+                  onClick={() => configureVolunteerSignup(displayedEvent.signup_open)}
+                  className="rounded-lg border border-[#d8c7b8] bg-white px-3 py-2 text-sm font-semibold text-[#6f4f34] disabled:opacity-50"
+                >
+                  Save link settings
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingSignup || displayedEvent.status !== "published" || (signupCode !== "" && signupCode.length < 4) || !generalVolunteerCapacityValid}
+                  onClick={() => configureVolunteerSignup(!displayedEvent.signup_open)}
+                  className="rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {displayedEvent.signup_open ? "Close signups" : "Open volunteer signup"}
+                </button>
+                {displayedEvent.signup_open && volunteerUrl && (
+                  <button
+                    type="button"
+                    onClick={copyVolunteerUrl}
+                    className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700"
+                  >
+                    <ClipboardDocumentIcon className="size-4" /> Copy link
+                  </button>
+                )}
+              </div>
+              {displayedEvent.status !== "published" && (
+                <p className="mt-3 text-xs font-semibold text-amber-700">
+                  Save the URL now, then publish the event before opening signups.
+                </p>
+              )}
+            </section>
+          )}
+
         {false && (<div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-[#f4ede6] px-3 py-1 text-xs font-semibold uppercase text-[#896542]">
@@ -1612,98 +1711,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           />
         </div>
 
-        {details?.canManageEvent &&
-          ["volunteers", "both"].includes(displayedEvent.participation_type) && (
-            <section className="mt-8 rounded-2xl border border-[#d8c7b8] bg-[#fbf8f4] p-5">
-              <div className="flex items-start gap-3">
-                <span className="rounded-xl bg-white p-2 text-[#896542]">
-                  <LinkIcon className="size-5" />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#896542]">
-                    Public volunteers
-                  </p>
-                  <h2 className="mt-1 century-font text-2xl text-gray-950">
-                    Volunteer signup link
-                  </h2>
-                  <p className="mt-1 text-sm text-gray-600">
-                    Choose an available URL. Volunteers are recorded only for this event and do not become Ministry members.
-                  </p>
-                </div>
-              </div>
-              <label className="mt-5 block text-sm font-semibold text-gray-700">
-                Public URL
-                <div className="mt-2 flex rounded-xl border border-gray-200 bg-white focus-within:border-[#896542]">
-                  <span className="hidden items-center border-r border-gray-100 px-3 text-sm text-gray-400 sm:flex">
-                    {window.location.origin}/volunteer/
-                  </span>
-                  <input
-                    value={signupCode}
-                    onChange={(event) =>
-                      setSignupCode(
-                        event.target.value
-                          .toLowerCase()
-                          .replace(/[^a-z0-9-]/g, "-")
-                          .replace(/-+/g, "-"),
-                      )
-                    }
-                    minLength={4}
-                    maxLength={64}
-                    placeholder="parish-picnic-2026"
-                    className="h-11 min-w-0 flex-1 rounded-xl px-3 font-normal outline-none"
-                  />
-                </div>
-              </label>
-              <fieldset className="mt-5 rounded-xl border border-[#e8ddd3] bg-white p-4">
-                <legend className="px-2 text-sm font-semibold text-gray-700">General Volunteer spots</legend>
-                <p className="text-sm text-gray-500">Volunteers choose this when their specific task will be assigned by email or during the event.</p>
-                <div className="mt-3 flex flex-wrap gap-4">
-                  <label className="flex items-center gap-2 text-sm font-semibold text-gray-700"><input type="radio" name="eventGeneralVolunteerCapacity" checked={generalVolunteerUnlimited} onChange={() => setGeneralVolunteerUnlimited(true)} className="size-4 accent-[#896542]" />Unlimited</label>
-                  <label className="flex items-center gap-2 text-sm font-semibold text-gray-700"><input type="radio" name="eventGeneralVolunteerCapacity" checked={!generalVolunteerUnlimited} onChange={() => setGeneralVolunteerUnlimited(false)} className="size-4 accent-[#896542]" />Custom limit</label>
-                </div>
-                {!generalVolunteerUnlimited && (
-                  <label className="mt-3 block max-w-48 text-sm font-semibold text-gray-700">Number of spots<input type="number" min="1" max="10000" required value={generalVolunteerLimit} onChange={(event) => setGeneralVolunteerLimit(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
-                )}
-              </fieldset>
-              {displayedEvent.signup_code && (
-                <p className="mt-3 break-all rounded-lg bg-white px-3 py-2 text-xs text-gray-600">
-                  {`${window.location.origin}/volunteer/${displayedEvent.signup_code}`}
-                </p>
-              )}
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={isSavingSignup || signupCode.length < 4 || !generalVolunteerCapacityValid}
-                  onClick={() => configureVolunteerSignup(false)}
-                  className="rounded-lg border border-[#d8c7b8] bg-white px-3 py-2 text-sm font-semibold text-[#6f4f34] disabled:opacity-50"
-                >
-                  Save closed
-                </button>
-                <button
-                  type="button"
-                  disabled={isSavingSignup || signupCode.length < 4 || !generalVolunteerCapacityValid}
-                  onClick={() => configureVolunteerSignup(!displayedEvent.signup_open)}
-                  className="rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                >
-                  {displayedEvent.signup_open ? "Close signups" : "Save and open signups"}
-                </button>
-                {displayedEvent.signup_code && (
-                  <button
-                    type="button"
-                    onClick={copyVolunteerUrl}
-                    className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700"
-                  >
-                    <ClipboardDocumentIcon className="size-4" /> Copy link
-                  </button>
-                )}
-              </div>
-              {displayedEvent.status !== "published" && (
-                <p className="mt-3 text-xs font-semibold text-amber-700">
-                  Save the URL now, then publish the event before opening signups.
-                </p>
-              )}
-            </section>
-          )}
+
 
         <div className="mt-8 grid gap-3 sm:grid-cols-2">
           <div className="flex gap-3 rounded-2xl border border-gray-100 p-4">
@@ -2434,7 +2442,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                       )}
                                       {assignment.isVolunteer && canManage && (
                                         <span className="w-full text-[11px] text-gray-600">
-                                          Volunteer
+                                          Volunteer{assignment.volunteerEmail && ` · ${assignment.volunteerEmail}`}{assignment.volunteerPhone && ` · ${assignment.volunteerPhone}`}
                                         </span>
                                       )}
                                       {assignment.conflictCount > 0 && (

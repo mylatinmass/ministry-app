@@ -1,8 +1,5 @@
-import crypto from "node:crypto"
-import nodemailer from "nodemailer"
 import type { PoolClient } from "pg"
 import { getPool } from "../database"
-import { queueKlaviyoProfileSync } from "../notifications/klaviyo-profile-sync"
 import { json } from "../request"
 
 const CODE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -20,72 +17,6 @@ const cleanText = (value: unknown, maximum = 500) =>
   typeof value === "string" ? value.trim().slice(0, maximum) : ""
 
 const normalizeCode = (value: unknown) => cleanText(value, 64).toLowerCase()
-
-const splitName = (name: string) => {
-  const parts = name.replace(/\s+/g, " ").trim().split(" ")
-  return {
-    firstName: parts.shift() || "Volunteer",
-    lastName: parts.join(" ") || "Volunteer",
-  }
-}
-
-const availableUsername = async (client: PoolClient, name: string) => {
-  const base = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, ".")
-    .replace(/^\.+|\.+$/g, "").slice(0, 28) || "volunteer"
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const suffix = crypto.randomBytes(3).toString("hex")
-    const candidate = `${base}.${suffix}`
-    const exists = await client.query(
-      `SELECT 1 FROM ministry_accounts WHERE lower(username) = $1 LIMIT 1`,
-      [candidate],
-    )
-    if (!exists.rowCount) return candidate
-  }
-  throw new Error("Unable to create a volunteer username")
-}
-
-const invitationToken = () => crypto.randomBytes(32).toString("base64url")
-const invitationTokenHash = (token: string) =>
-  crypto.createHash("sha256").update(token).digest("hex")
-
-const escapeHtml = (value: unknown) => String(value ?? "")
-  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-  .replace(/"/g, "&quot;").replace(/'/g, "&#039;")
-
-const sendAccountInvitation = async (request: Request, invitation: any) => {
-  const deliveryAllowed =
-    process.env.VERCEL_ENV === "production" ||
-    process.env.ALLOW_LOCAL_INVITATION_DELIVERY === "true"
-  if (!deliveryAllowed || !process.env.GMAIL_USER || !process.env.GMAIL_PASS) {
-    console.warn("Volunteer account invitation created but email delivery is unavailable")
-    return false
-  }
-  const origin = (process.env.SITE_URL || new URL(request.url).origin).replace(/\/$/, "")
-  const activationUrl = `${origin}/volunteer-account#${new URLSearchParams({ token: invitation.token })}`
-  const expiration = new Intl.DateTimeFormat("en-US", {
-    month: "long", day: "numeric", year: "numeric",
-  }).format(new Date(invitation.expiresAt))
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_PASS },
-  })
-  await transporter.sendMail({
-    from: `"My Latin Mass" <${process.env.GMAIL_USER}>`,
-    replyTo: process.env.GMAIL_USER,
-    to: invitation.email,
-    subject: "Finish setting up your volunteer account",
-    text: [
-      `Hello ${invitation.firstName},`, "",
-      `You signed up for ${invitation.responsibilityName} at ${invitation.eventTitle}.`,
-      "We already saved your information. Add a password to activate your account:",
-      activationUrl, "",
-      "Your account lets you manage reminders and future assignments without joining a ministry.",
-      `This one-time invitation expires ${expiration}.`,
-    ].join("\n"),
-    html: `<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;padding:28px;border:1px solid #e5e7eb"><h1 style="color:#6f4f34">Finish setting up your volunteer account</h1><p>Hello ${escapeHtml(invitation.firstName)},</p><p>You signed up for <strong>${escapeHtml(invitation.responsibilityName)}</strong> at ${escapeHtml(invitation.eventTitle)}.</p><p>We already saved your information. You only need to add a password.</p><p style="margin:28px 0;text-align:center"><a href="${escapeHtml(activationUrl)}" style="display:inline-block;padding:13px 20px;border-radius:8px;background:#896542;color:white;font-weight:700;text-decoration:none">Create my password</a></p><p>Your account lets you manage reminders and future assignments without joining a ministry.</p><p style="color:#6b7280;font-size:14px">This invitation expires ${escapeHtml(expiration)}.</p></div>`,
-  })
-  return true
-}
 
 const loadPublicEvent = async (
   client: PoolClient,
@@ -109,6 +40,7 @@ const loadPublicEvent = async (
       WHERE event.signup_code = $1
         AND event.signup_open = true
         AND event.status = 'published'
+        AND COALESCE(event.visibility, 'public') <> 'private'
         AND event.participation_type IN ('volunteers', 'both')
         AND event.end_time > now()
       LIMIT 1
@@ -200,8 +132,9 @@ const createVolunteerSignup = async (
   const phone = cleanText(body.phone, 50)
   const notes = cleanText(body.notes, 1000) || null
   const website = cleanText(body.website, 200)
-  const emailConsent = body.emailConsent === true
-  const smsConsent = body.smsConsent === true
+  const phoneDigits = phone.replace(/\D/g, "")
+  const emailConsent = Boolean(email) && body.emailConsent === true
+  const smsConsent = Boolean(phone) && body.smsConsent === true
   const termsAccepted = body.termsAccepted === true
 
   if (website) {
@@ -213,10 +146,13 @@ const createVolunteerSignup = async (
     })
   }
   if (!name) throw Object.assign(new Error("Name is required"), { status: 400 })
-  if (!EMAIL_PATTERN.test(email)) {
+  if (!email && !phone) {
+    throw Object.assign(new Error("Enter an email address or a phone number"), { status: 400 })
+  }
+  if (email && !EMAIL_PATTERN.test(email)) {
     throw Object.assign(new Error("Enter a valid email address"), { status: 400 })
   }
-  if (phone.replace(/\D/g, "").length < 7) {
+  if (phone && phoneDigits.length < 7) {
     throw Object.assign(new Error("Enter a valid telephone number"), {
       status: 400,
     })
@@ -235,6 +171,7 @@ const createVolunteerSignup = async (
       WHERE signup_code = $1
         AND signup_open = true
         AND status = 'published'
+        AND COALESCE(visibility, 'public') <> 'private'
         AND participation_type IN ('volunteers', 'both')
         AND end_time > now()
       LIMIT 1
@@ -289,56 +226,25 @@ const createVolunteerSignup = async (
   }
 
   const status = responsibility.approval_required ? "pending" : "confirmed"
-  const matchingUsers = await client.query(
-    `SELECT id, first_name, last_name, username, password_hash, public_profile_id
-     FROM ministry_accounts
-     WHERE lower(btrim(email)) = $1 AND status = 'active'
-     ORDER BY CASE WHEN password_hash IS NOT NULL THEN 0 ELSE 1 END, created_at
+  const duplicate = await client.query(
+    `SELECT 1 FROM responsibility_assignments
+     WHERE responsibility_id = $1
+       AND (
+         ($2 <> '' AND lower(btrim(volunteer_email)) = $2)
+         OR ($3 <> '' AND regexp_replace(volunteer_phone, '[^0-9]', '', 'g') = $3)
+       )
      LIMIT 1`,
-    [email],
+    [responsibility.id, email, phoneDigits],
   )
-  let user = matchingUsers.rows[0] || null
-  if (!user) {
-    const { firstName, lastName } = splitName(name)
-    const username = await availableUsername(client, name)
-    const created = await client.query(
-      `INSERT INTO ministry_accounts (
-         first_name, last_name, email, phone, telephone, username,
-         global_role, status, notification_lead_minutes, is_volunteer_profile,
-         notification_email_enabled,
-         notification_reminders_enabled,
-         notification_schedule_changes_enabled,
-         notification_announcements_enabled,
-         notification_volunteer_opportunities_enabled
-       )
-       VALUES (
-         $1, $2, $3, $4, $4, $5, 'regular', 'active', 60, true,
-         true, true, true, true, true
-       )
-       RETURNING id, first_name, last_name, username, password_hash, public_profile_id`,
-      [firstName, lastName, email, phone, username],
-    )
-    user = created.rows[0]
-  } else {
-    await client.query(
-      `UPDATE ministry_accounts
-       SET phone = COALESCE(NULLIF(phone, ''), $2),
-           telephone = COALESCE(NULLIF(telephone, ''), $2),
-           is_volunteer_profile = true,
-           updated_at = now()
-       WHERE id = $1`,
-      [user.id, phone],
-    )
+  if (duplicate.rowCount) {
+    throw Object.assign(new Error("This contact is already signed up for that assignment"), { status: 409 })
   }
-  await queueKlaviyoProfileSync(client, user.id)
-  let assignmentId
   try {
-    const assignmentResult = await client.query(
+    await client.query(
       `
         INSERT INTO responsibility_assignments (
           event_id,
           responsibility_id,
-          user_id,
           volunteer_name,
           volunteer_email,
           volunteer_phone,
@@ -354,33 +260,30 @@ const createVolunteerSignup = async (
           volunteer_signup_terms_at
         )
         VALUES (
-          $1, $2, $3, $4, $5, $6, 1, $7, $8, 'public_link',
-          $9, $10,
-          CASE WHEN $8 = 'confirmed' THEN now() ELSE NULL END,
+          $1, $2, $3, $4, $5, 1, $6, $7, 'public_link',
+          $8, $9,
+          CASE WHEN $7 = 'confirmed' THEN now() ELSE NULL END,
+          CASE WHEN $8 THEN now() ELSE NULL END,
           CASE WHEN $9 THEN now() ELSE NULL END,
-          CASE WHEN $10 THEN now() ELSE NULL END,
           now()
         )
-        RETURNING id
       `,
       [
         event.id,
         responsibility.id,
-        user.id,
         name,
-        email,
-        phone,
+        email || null,
+        phone || null,
         notes,
         status,
         emailConsent,
         smsConsent,
       ],
     )
-    assignmentId = assignmentResult.rows[0].id
   } catch (error: any) {
     if (error?.code === "23505") {
       throw Object.assign(
-        new Error("This email is already signed up for that assignment"),
+        new Error("This contact is already signed up for that assignment"),
         { status: 409 },
       )
     }
@@ -406,32 +309,6 @@ const createVolunteerSignup = async (
     [responsibility.id, ACTIVE_ASSIGNMENT_STATUSES],
   )
 
-  let accountInvitation = null
-  if (!user.password_hash) {
-    const token = invitationToken()
-    const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
-    await client.query(
-      `UPDATE volunteer_account_invitations
-       SET status = 'revoked', revoked_at = now(), updated_at = now()
-       WHERE user_id = $1 AND status = 'pending'`,
-      [user.id],
-    )
-    await client.query(
-      `INSERT INTO volunteer_account_invitations (
-         user_id, assignment_id, token_hash, expires_at
-       ) VALUES ($1, $2, $3, $4)`,
-      [user.id, assignmentId, invitationTokenHash(token), expiresAt],
-    )
-    accountInvitation = {
-      token,
-      expiresAt,
-      email,
-      firstName: user.first_name || splitName(name).firstName,
-      eventTitle: event.title,
-      responsibilityName: responsibility.name,
-    }
-  }
-
   return {
     message:
       status === "confirmed"
@@ -440,7 +317,6 @@ const createVolunteerSignup = async (
     status,
     eventTitle: event.title,
     responsibilityName: responsibility.name,
-    accountInvitation,
   }
 }
 
@@ -465,18 +341,7 @@ export const handleVolunteerSignup = async (request: Request) => {
     try {
       const result = await createVolunteerSignup(client, body)
       await client.query("COMMIT")
-      const accountInvitationSent = result.accountInvitation
-        ? await sendAccountInvitation(request, result.accountInvitation).catch((error) => {
-            console.error("Unable to send volunteer account invitation:", error)
-            return false
-          })
-        : false
-      const { accountInvitation, ...publicResult } = result
-      return json({
-        ...publicResult,
-        accountInvitationSent,
-        accountAlreadyActive: !accountInvitation,
-      }, 201)
+      return json(result, 201)
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {})
       throw error

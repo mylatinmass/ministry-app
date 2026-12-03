@@ -111,6 +111,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const [isDeletingEvent, setIsDeletingEvent] = React.useState(false)
   const savedAssignmentSelections = React.useRef({})
   const [isLoading, setIsLoading] = React.useState(false)
+  const [showFullEvent, setShowFullEvent] = React.useState(false)
   const [isSavingResponsibility, setIsSavingResponsibility] =
     React.useState(false)
   const [isEditingResponsibilities, setIsEditingResponsibilities] =
@@ -239,6 +240,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   React.useEffect(() => {
     setResponsibilityForm(null)
     setEventNameDraft(null)
+    setShowFullEvent(false)
     setIsEditingResponsibilities(false)
     setMessage("")
     loadDetails()
@@ -1082,8 +1084,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       setErrorMessage("Unable to copy the member signup link.")
     }
   }
-  const updateTimeSlot = async (change) => {
-    setSavingAssignmentId(change.assignmentId || change.responsibilityId)
+  const updateTimeSlot = async (slot) => {
+    setSavingAssignmentId(slot.id)
     setMessage("")
     setErrorMessage("")
     try {
@@ -1093,7 +1095,12 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           "Content-Type": "application/json",
           Authorization: `Bearer ${window.sessionStorage.getItem(MINISTRY_SESSION_KEY)}`,
         },
-        body: JSON.stringify({ ...change, eventId: displayedEvent.id }),
+        body: JSON.stringify({
+          action: "set_member_signup",
+          eventId: displayedEvent.id,
+          responsibilityId: slot.id,
+          selected: !slot.slotClaimed,
+        }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.message)
@@ -1106,6 +1113,31 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       setSavingAssignmentId("")
     }
   }
+
+  const renderSlotToggle = (slot) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={Boolean(slot.slotClaimed)}
+      aria-label={`Take ${slot.name}`}
+      disabled={Boolean(savingAssignmentId) || (slot.slotClaimed && !slot.canReleaseSlot)}
+      onClick={() => updateTimeSlot(slot)}
+      className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-gray-700 disabled:opacity-50"
+    >
+      <span className={`relative h-6 w-11 rounded-full transition-colors ${slot.slotClaimed ? "bg-[#9b6034]" : "bg-gray-300"}`}>
+        <span className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow transition-transform ${slot.slotClaimed ? "translate-x-5" : ""}`} />
+      </span>
+      {savingAssignmentId === slot.id ? "Saving…" : slot.slotClaimed ? "Confirmed" : "Take slot"}
+    </button>
+  )
+
+  const memberSlots = activeResponsibilities.filter((slot) => slot.isSignupPosition)
+  const signupOptions = memberSlots
+    .filter((slot) => slot.canClaimSlot || slot.slotClaimed)
+    .sort((first, second) => Date.parse(first.dutyStartTime) - Date.parse(second.dutyStartTime))
+  const showSignupView = event.openedFromSignupLink && !showFullEvent && (
+    memberSlots.length > 0 || (!details && !errorMessage)
+  )
 
   const renderEventActions = (className = "") => {
     if (!(details?.canManageEvent && onClone) && !canMessageParticipants && !canShareEvent) {
@@ -1380,6 +1412,46 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       </header>
 
       <main className="mx-auto w-11/12 max-w-4xl py-6 sm:py-9">
+        {showSignupView ? (
+          <section className="mx-auto max-w-2xl">
+            <h1 id="ministry-event-details-title" className="century-font text-3xl text-gray-950 sm:text-4xl">
+              {eventDisplayName}
+            </h1>
+            <p className="mt-2 text-sm text-gray-600">
+              {formatDutyTime(displayedEvent.start_time)} – {formatDutyTime(displayedEvent.end_time)}
+            </p>
+            <h2 className="mt-6 text-xl font-semibold text-gray-900">Available slots</h2>
+            {errorMessage && <p role="alert" className="mt-3 text-sm font-semibold text-red-700">{errorMessage}</p>}
+            {message && <p role="status" className="mt-3 text-sm font-semibold text-green-800">{message}</p>}
+            {!details ? (
+              <p role="status" className="mt-3 text-sm text-gray-600">Loading slots…</p>
+            ) : signupOptions.length ? (
+              <ul className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200">
+                {signupOptions.map((slot) => {
+                  const spotsLeft = slot.quantityNeeded - slot.assignedQuantity
+                  return (
+                    <li key={slot.id} className="flex items-center justify-between gap-3 px-3 py-3 sm:px-4">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-gray-900">{slot.name}</p>
+                        <p className="mt-1 text-sm text-gray-600">
+                          {formatDutyTime(slot.dutyStartTime)} – {formatDutyTime(slot.dutyEndTime)}
+                        </p>
+                        {slot.canClaimSlot && !slot.unlimitedCapacity && (
+                          <p className="mt-1 text-xs text-gray-500">{spotsLeft} {spotsLeft === 1 ? "spot" : "spots"} left</p>
+                        )}
+                      </div>
+                      {renderSlotToggle(slot)}
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : <p className="mt-3 text-sm text-gray-600">There are no open slots available for you.</p>}
+            <button type="button" onClick={() => setShowFullEvent(true)} className="mt-6 text-sm font-semibold text-[#6f4f34] underline">
+              View full event
+            </button>
+          </section>
+        ) : (
+          <>
         <MinistryOrdoReference
           compact
           eventId={displayedEvent.id}
@@ -2296,6 +2368,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     Required responsibility
                   </label>
                   )}
+                  {editingPublicVolunteer && (
                   <label className="flex items-center gap-2 text-sm text-gray-600">
                     <input
                       type="checkbox"
@@ -2310,6 +2383,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     />
                     Leader approval required
                   </label>
+                  )}
                   {!editingPublicVolunteer && (
                   <label className="flex items-center gap-3 text-sm font-semibold text-gray-600">
                     <button
@@ -2469,12 +2543,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                 {formatDutyTime(responsibility.dutyStartTime)} – {formatDutyTime(responsibility.dutyEndTime)}
                               </p>
                             )}
-                            {responsibility.canRequestSlot && (
-                              <button type="button" disabled={Boolean(savingAssignmentId)}
-                                onClick={() => updateTimeSlot({ action: "request_time_slot", responsibilityId: responsibility.id })}
-                                className="mt-2 rounded-lg border border-[#d8c7b8] bg-white px-3 py-2 text-sm font-semibold text-[#6f4f34] disabled:opacity-50">
-                                Request this slot
-                              </button>
+                            {(responsibility.canClaimSlot || responsibility.slotClaimed) && (
+                              <div className="mt-2">{renderSlotToggle(responsibility)}</div>
                             )}
                             {responsibility.instructions && (
                               <p className="mt-1 text-sm text-gray-500">
@@ -2527,23 +2597,6 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                         <span className="text-xs font-semibold text-red-600">
                                           Can’t make it
                                         </span>
-                                      )}
-                                      {assignment.awaitingSlotApproval && (
-                                        <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">Awaiting approval</span>
-                                      )}
-                                      {assignment.awaitingSlotApproval && canManage && (
-                                        <>
-                                          <button type="button" disabled={Boolean(savingAssignmentId)}
-                                            onClick={() => updateTimeSlot({ action: "review_time_slot", assignmentId: assignment.id, approve: true })}
-                                            className="rounded-lg border border-green-200 px-2 py-1 text-xs font-semibold text-green-800">
-                                            Approve
-                                          </button>
-                                          <button type="button" disabled={Boolean(savingAssignmentId)}
-                                            onClick={() => updateTimeSlot({ action: "review_time_slot", assignmentId: assignment.id, approve: false })}
-                                            className="rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-800">
-                                            Decline
-                                          </button>
-                                        </>
                                       )}
                                       {assignment.isVolunteer && canManage && (
                                         <span className="w-full text-[11px] text-gray-600">
@@ -2745,8 +2798,10 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
             )}
           </footer>
         )}
+          </>
+        )}
       </main>
-      {renderAssignmentResponseFooter()}
+      {!showSignupView && renderAssignmentResponseFooter()}
     </div>
   )
 }

@@ -1013,22 +1013,6 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
                             <label className="flex items-center gap-2 text-sm text-gray-600">
                               <input
                                 type="checkbox"
-                                checked={responsibility.approvalRequired}
-                                disabled={responsibility.assignmentMode === "all_available_members"}
-                                onChange={(event) =>
-                                  updateResponsibility(
-                                    responsibility.clientId,
-                                    "approvalRequired",
-                                    event.target.checked,
-                                  )
-                                }
-                                className="size-4 accent-[#896542]"
-                              />
-                              Leader approval required
-                            </label>
-                            <label className="flex items-center gap-2 text-sm text-gray-600">
-                              <input
-                                type="checkbox"
                                 checked={responsibility.isRequired}
                                 disabled={responsibility.assignmentMode === "all_available_members"}
                                 onChange={(event) =>

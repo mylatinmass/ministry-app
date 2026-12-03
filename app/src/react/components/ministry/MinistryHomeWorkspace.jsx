@@ -658,7 +658,7 @@ const MinistryHomeWorkspace = ({ data }) => {
     if (!eventId) return
     const linkedEvent = calendarEvents.find((event) => event.id === eventId)
     if (linkedEvent) {
-      setSelectedEvent(linkedEvent)
+      setSelectedEvent({ ...linkedEvent, openedFromSignupLink: true })
       url.searchParams.delete("event")
       window.history.replaceState(window.history.state, "", url)
     }

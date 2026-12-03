@@ -43,13 +43,13 @@ Use this file as the canonical source for the in-app Support → Documentation p
 ## Share a members-only event signup link
 <!-- guide: auto -->
 
-**Purpose:** Let members request shifts and give people without an account a way to request access for that event.
+**Purpose:** Let members claim open positions and shifts and give people without an account a way to request access for that event.
 
 ### How to
 
 1. Open a published event and select Copy member signup link.
-2. Share the link with the people you want to invite. Existing members can sign in and choose Request this slot beside each available time slot.
-3. Review the event roster. Approve or decline each row marked Awaiting approval. Members can request several shifts as long as their times do not overlap.
+2. Share the link with the people you want to invite. Members sign in to see the open positions and shifts they qualify for. Turn on Take slot to confirm a signup.
+3. Members can take several shifts as long as their times do not overlap. Turn off a confirmed slot before it starts to reopen it for someone else.
 
 ## Share or change a ministry invite link
 <!-- guide: auto -->

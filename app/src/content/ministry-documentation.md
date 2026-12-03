@@ -60,7 +60,7 @@ Use this file as the canonical source for the in-app Support → Documentation p
 
 1. Open Ministries, choose a ministry, and open Members.
 2. Under Ministry invite link, select Copy invite link and share it. The form names the ministry the applicant is requesting to join.
-3. Review incoming requests in Members under Access requests. Approval emails an invitation that adds the applicant to this ministry when they accept.
+3. Review incoming requests in Members under Access requests. Ministry admins and Super Admins with Telegram enabled receive an alert. Approval emails an invitation that adds the applicant to this ministry when they accept.
 4. To replace a shared link, enter a new Link ending and select Save new link. The old address expires and existing requests stay in the queue.
 
 ## Review event access requests

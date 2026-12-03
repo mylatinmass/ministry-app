@@ -147,7 +147,8 @@ const handler = async (event, notifyAdmins) => {
     )
     if (!inserted.rowCount) return jsonResponse(404, { message: invalidLink })
 
-    await notifyAdmins?.().catch(() => console.error("Unable to notify admins of a new access request"))
+    await notifyAdmins?.({ firstName, lastName, ministryId, ministryName: ministry?.name })
+      .catch(() => console.error("Unable to notify admins of a new access request"))
     return jsonResponse(201, { success: true, message: genericMessage })
   } catch (error) {
     if (error.code === "23505") {

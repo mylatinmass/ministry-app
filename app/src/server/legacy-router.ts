@@ -1,7 +1,8 @@
 import { notifyAdminsOfAccessRequest } from "./notifications/access-requests"
 import { processNotificationDigests, queueAttendanceCall } from "./notifications/assignment-notifications"
 
-type LegacyHandler = (event: any, afterSuccess?: (userId: string) => Promise<void>) => Promise<any>
+type LegacyCallback = ((userId: string) => Promise<void>) | typeof notifyAdminsOfAccessRequest
+type LegacyHandler = (event: any, afterSuccess?: LegacyCallback) => Promise<any>
 
 type LegacyModule = {
   handler: LegacyHandler
@@ -132,7 +133,7 @@ export const runLegacyHandler = async (name: string, request: Request) => {
 
   const event = await toEvent(request)
   const result = name === "ministry-invitation-response"
-    ? await handler(event, async (userId) => {
+    ? await handler(event, async (userId: string) => {
         await queueAttendanceCall(null, userId)
         await processNotificationDigests(userId)
       })

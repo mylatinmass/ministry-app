@@ -2570,6 +2570,20 @@ Admin only: 1. Open an administered ministry and select Members, then Add Member
 <!-- guide-step: {"mode":"target","target":"member-invite-ministry","event":"change"} -->
 4. Send one invitation containing all selected memberships.
 
+## Add existing app members directly to a ministry
+<!-- guide: auto -->
+<!-- search: bulk add members checkbox active roster existing account add to ministry -->
+
+**Purpose:** Add one or more existing app members to a ministry without sending an invitation.
+
+### How to
+
+1. Open the ministry and select Members.
+2. Next to Active roster, select Add existing members.
+3. Search by name and check the members you want to add. Your selections stay checked when you change the search.
+4. Select Add selected members. They appear immediately in the ministry roster.
+5. To add one person from the main Members page, open their profile, choose a ministry under Ministry memberships, and select Add to ministry.
+
 ## Understand why only administered ministries are available when inviting
 <!-- guide: auto -->
 

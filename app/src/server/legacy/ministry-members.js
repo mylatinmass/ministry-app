@@ -1,5 +1,6 @@
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
+const { existingMemberEligibility } = require("./helper/existing-member-eligibility")
 const {
   getMinistryIdentityContext,
   getMinistryTokenPayload,
@@ -58,23 +59,6 @@ const getManagedMinistries = async (client, user) => {
         [user.id]
       )
 
-  return result.rows
-}
-
-const getDirectlyManagedMinistries = async (client, user) => {
-  const result = await client.query(
-    `
-      SELECT m.id, m.name, m.slug
-      FROM ministry_members mm
-      JOIN ministries m ON m.id = mm.ministry_id
-      WHERE mm.user_id = $1
-        AND mm.status = 'active'
-        AND mm.level IN ('owner', 'admin')
-        AND m.status = 'active'
-      ORDER BY m.name
-    `,
-    [user.id]
-  )
   return result.rows
 }
 
@@ -320,7 +304,7 @@ const addAutomaticGroupsForMembership = async (
     [ministryId, userId, addedBy]
   )
 
-const listMembers = async (client, user, ministryId) => {
+const listMembers = async (client, user, ministryId, canAddExisting = false) => {
   const managedMinistries = await getManagedMinistries(client, user)
 
   if (!canManageMinistry(managedMinistries, ministryId)) {
@@ -532,6 +516,21 @@ const listMembers = async (client, user, ministryId) => {
       : Promise.resolve({ rows: [] }),
   ])
 
+  const existingMembers = canAddExisting
+    ? await client.query(
+        `SELECT account.id, account.first_name, account.last_name
+         FROM ministry_accounts account
+         WHERE ${existingMemberEligibility("account")}
+           AND NOT EXISTS (
+             SELECT 1 FROM ministry_members membership
+             WHERE membership.ministry_id = $1 AND membership.user_id = account.id
+               AND membership.status = 'active'
+           )
+         ORDER BY lower(account.last_name), lower(account.first_name), account.id`,
+        [ministryId]
+      )
+    : { rows: [] }
+
   const reliabilityByUser = await loadReliabilitySummaries(
     client,
     membersResult.rows.map((member) => member.user_id),
@@ -540,6 +539,12 @@ const listMembers = async (client, user, ministryId) => {
 
   return jsonResponse(200, {
     canManage: true,
+    canAddExisting,
+    existingMembers: existingMembers.rows.map((member) => ({
+      id: member.id,
+      firstName: member.first_name,
+      lastName: member.last_name,
+    })),
     canManageAll: isGlobalManager(user),
     ministries: managedMinistries,
     members: membersResult.rows.map((member) => ({
@@ -2100,15 +2105,63 @@ const updateMembership = async (
     }
   }
 
-  if (!targetUserId) {
-    return jsonResponse(400, { message: "Member is required" })
+  if (action === "add_existing_members" || action === "add_existing_member") {
+    if (!canManageMinistry(managedMinistries, ministryId)) {
+      return jsonResponse(403, { message: "You cannot manage this ministry" })
+    }
+    const submittedIds = action === "add_existing_member" ? [targetUserId] : body.userIds
+    if (!Array.isArray(submittedIds) || !submittedIds.length ||
+        submittedIds.some((id) => typeof id !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))) {
+      return jsonResponse(400, { message: "Select at least one valid app member" })
+    }
+    const userIds = [...new Set(submittedIds.map((id) => id.toLowerCase()))]
+
+    await client.query("BEGIN")
+    try {
+      const added = await client.query(
+        `INSERT INTO ministry_members AS membership (
+           ministry_id, user_id, level, status, can_serve, joined_at, updated_at
+         )
+         SELECT $1, account.id, 'member', 'active', true, now(), now()
+         FROM ministry_accounts account
+         WHERE account.id = ANY($2::UUID[]) AND ${existingMemberEligibility("account")}
+         ORDER BY account.id
+         ON CONFLICT (ministry_id, user_id) DO UPDATE SET
+           level = 'member', status = 'active', can_serve = true,
+           joined_at = now(), updated_at = now()
+         WHERE membership.status <> 'active'
+         RETURNING id, user_id`,
+        [ministryId, userIds]
+      )
+      for (const { id, user_id: userId } of added.rows) {
+        await addAutomaticGroupsForMembership(client, ministryId, userId, actor.id)
+        await writeLevelAudit(client, {
+          actor, user,
+          action: "ministry_membership.added",
+          entityType: "ministry_member",
+          entityId: id,
+          ministryId,
+          afterData: { userId, level: "member", status: "active" },
+        })
+      }
+      await client.query("COMMIT")
+      const addedCount = added.rowCount || 0
+      return jsonResponse(200, {
+        success: true,
+        addedCount,
+        skippedCount: userIds.length - addedCount,
+        message: addedCount
+          ? `Added ${addedCount} ${addedCount === 1 ? "member" : "members"}.${addedCount < userIds.length ? " Other selections were already members or are no longer eligible." : ""}`
+          : "No members were added. The selections were already members or are no longer eligible.",
+      })
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {})
+      throw error
+    }
   }
 
-  if (action === "add_existing_member") {
-    return jsonResponse(409, {
-      message:
-        "Membership requires an invitation that the person can accept or decline",
-    })
+  if (!targetUserId) {
+    return jsonResponse(400, { message: "Member is required" })
   }
 
   const isLeaving = action === "leave" && targetUserId === user.id
@@ -2624,7 +2677,7 @@ const handler = async (event) => {
       const ministryId = event.queryStringParameters?.ministryId?.toString()
       if (!ministryId)
         return jsonResponse(400, { message: "Ministry is required" })
-      return await listMembers(client, user, ministryId)
+      return await listMembers(client, user, ministryId, context.authMethod === "password")
     }
 
     if (context.isEmailLinkSession) {
@@ -2639,16 +2692,12 @@ const handler = async (event) => {
     const managedMinistries = await getManagedMinistries(client, user)
 
     if (event.httpMethod === "POST") {
-      const directlyManagedMinistries = await getDirectlyManagedMinistries(
-        client,
-        user
-      )
       return await createInvitation(
         client,
         event,
         user,
         context.actor,
-        directlyManagedMinistries,
+        managedMinistries,
         body
       )
     }

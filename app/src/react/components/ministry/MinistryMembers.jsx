@@ -95,6 +95,10 @@ const MinistryMembers = ({ data, activeAction }) => {
   const [levelDrafts, setLevelDrafts] = React.useState({})
   const [groupDrafts, setGroupDrafts] = React.useState({})
   const [selectedMemberId, setSelectedMemberId] = React.useState("")
+  const [showExistingMembers, setShowExistingMembers] = React.useState(false)
+  const [existingMemberSearch, setExistingMemberSearch] = React.useState("")
+  const [existingMemberIds, setExistingMemberIds] = React.useState([])
+  const [isAddingExistingMembers, setIsAddingExistingMembers] = React.useState(false)
   const [preferenceDrafts, setPreferenceDrafts] = React.useState({})
   const [draggedLevelId, setDraggedLevelId] = React.useState("")
   const [levelDropTargetId, setLevelDropTargetId] = React.useState("")
@@ -241,6 +245,26 @@ const MinistryMembers = ({ data, activeAction }) => {
       return false
     }
   }
+
+  const addExistingMembers = async (submitEvent) => {
+    submitEvent.preventDefault()
+    if (!existingMemberIds.length || isAddingExistingMembers) return
+    setIsAddingExistingMembers(true)
+    try {
+      if (await updateMembership({ action: "add_existing_members", userIds: existingMemberIds })) {
+        setExistingMemberIds([])
+        setExistingMemberSearch("")
+        setShowExistingMembers(false)
+        window.dispatchEvent(new Event("ministry-events-updated"))
+      }
+    } finally {
+      setIsAddingExistingMembers(false)
+    }
+  }
+
+  const existingMemberOptions = (memberData?.existingMembers || []).filter((member) =>
+    `${member.firstName} ${member.lastName}`.toLowerCase().includes(existingMemberSearch.trim().toLowerCase()),
+  )
 
   const updatePreferenceDraft = (userId, field, value) =>
     setPreferenceDrafts((current) => ({
@@ -958,7 +982,60 @@ const MinistryMembers = ({ data, activeAction }) => {
       {activeAction.id === "roster" && (
         <section className="grid gap-4 lg:grid-cols-[1fr_22rem]">
           <div>
-            <h3 className="mb-4 century-font text-2xl text-gray-900">Active roster</h3>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h3 className="century-font text-2xl text-gray-900">Active roster</h3>
+              {memberData.canAddExisting && (
+                <button
+                  type="button"
+                  aria-expanded={showExistingMembers}
+                  aria-controls="existing-ministry-members"
+                  onClick={() => setShowExistingMembers((open) => !open)}
+                  className="rounded-lg border border-[#d8c7b8] px-3 py-2 text-sm font-semibold text-[#6f4f34]"
+                >
+                  {showExistingMembers ? "Close member picker" : "Add existing members"}
+                </button>
+              )}
+            </div>
+            {memberData.canAddExisting && showExistingMembers && (
+              <form id="existing-ministry-members" onSubmit={addExistingMembers} className="mb-5 space-y-4 rounded-xl border border-gray-200 p-4">
+                <label className="block text-sm font-semibold text-gray-700">
+                  Find app members
+                  <input
+                    type="search"
+                    value={existingMemberSearch}
+                    onChange={(event) => setExistingMemberSearch(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 font-normal"
+                  />
+                </label>
+                <fieldset disabled={isAddingExistingMembers} className="max-h-64 overflow-y-auto">
+                  <legend className="sr-only">Choose members to add</legend>
+                  {existingMemberOptions.map((member) => (
+                    <label key={member.id} className="flex items-center gap-3 border-b border-gray-100 px-1 py-2 text-sm text-gray-800">
+                      <input
+                        type="checkbox"
+                        checked={existingMemberIds.includes(member.id)}
+                        onChange={(event) => {
+                          const checked = event.target.checked
+                          setExistingMemberIds((current) => checked
+                            ? [...current, member.id]
+                            : current.filter((id) => id !== member.id))
+                        }}
+                        className="size-4 accent-[#896542]"
+                      />
+                      {member.firstName} {member.lastName}
+                    </label>
+                  ))}
+                  {!existingMemberOptions.length && <p className="py-2 text-sm text-gray-600">No eligible members match your search.</p>}
+                </fieldset>
+                <button
+                  type="submit"
+                  disabled={isAddingExistingMembers || !existingMemberIds.length}
+                  className="rounded-lg bg-[#896542] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {isAddingExistingMembers ? "Adding…" : `Add selected members (${existingMemberIds.length})`}
+                </button>
+              </form>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               {memberData.members.map((member) => (
                 <button

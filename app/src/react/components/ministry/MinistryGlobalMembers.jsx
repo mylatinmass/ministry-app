@@ -162,7 +162,7 @@ const MinistryGlobalMembers = () => {
     }
   }
 
-  const sendInvitationRequest = async ({ email, userId, ministryIds }) => {
+  const sendInvitationRequest = async ({ email, ministryIds }) => {
     setMessage("")
     setErrorMessage("")
     setIsSaving(true)
@@ -172,7 +172,6 @@ const MinistryGlobalMembers = () => {
         headers: authHeaders(true),
         body: JSON.stringify({
           email,
-          userId,
           ministryIds,
         }),
       })
@@ -204,13 +203,13 @@ const MinistryGlobalMembers = () => {
     }
   }
 
-  const inviteExistingMember = async () => {
+  const addExistingMember = async () => {
     if (!selectedMember?.id || !addMinistryId) return
-    const sent = await sendInvitationRequest({
+    await runMemberAction({
+      action: "add_existing_member",
       userId: selectedMember.id,
-      ministryIds: [addMinistryId],
+      ministryId: addMinistryId,
     })
-    if (sent) setAddMinistryId("")
   }
 
   if (isLoading && !data) {
@@ -606,14 +605,14 @@ const MinistryGlobalMembers = () => {
             })}
           </div>
 
-          {availableMinistries.length > 0 && (
+          {selectedMember.eligibleForDirectAdd && availableMinistries.length > 0 && (
             <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
               <select
                 value={addMinistryId}
                 onChange={(event) => setAddMinistryId(event.target.value)}
                 className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
               >
-                <option value="">Invite to a ministry...</option>
+                <option value="">Add to a ministry…</option>
                 {availableMinistries.map((ministry) => (
                   <option key={ministry.id} value={ministry.id}>
                     {ministry.name}
@@ -623,11 +622,10 @@ const MinistryGlobalMembers = () => {
               <button
                 type="button"
                 disabled={isSaving || !addMinistryId}
-                onClick={inviteExistingMember}
+                onClick={addExistingMember}
                 className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#d8c7b8] px-3 py-2 text-sm font-semibold text-[#6f4f34] disabled:opacity-50"
               >
-                <EnvelopeIcon className="size-4" />
-                Send invitation
+                Add to ministry
               </button>
             </div>
           )}

@@ -1,5 +1,6 @@
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
+const { existingMemberEligibility } = require("./helper/existing-member-eligibility")
 const {
   getMinistryIdentityContext,
   getMinistryTokenPayload,
@@ -126,7 +127,8 @@ const handler = async (event) => {
               user_account.global_role,
               user_account.status,
               user_account.background_check_verified,
-              user_account.background_check_verified_at
+              user_account.background_check_verified_at,
+              (${existingMemberEligibility("user_account")}) AS eligible_for_direct_add
             FROM ministry_accounts user_account
             WHERE user_account.status = 'active'
               AND NOT EXISTS (
@@ -163,6 +165,7 @@ const handler = async (event) => {
             user_account.status AS user_status,
             user_account.background_check_verified,
             user_account.background_check_verified_at,
+            user_account.eligible_for_direct_add,
             membership.id AS membership_id,
             membership.level AS membership_role,
             membership.can_serve,
@@ -346,6 +349,7 @@ const handler = async (event) => {
           lastName: row.last_name,
           globalRole: row.global_role,
           status: row.user_status,
+          eligibleForDirectAdd: Boolean(row.eligible_for_direct_add),
           backgroundCheckVerified: Boolean(row.background_check_verified),
           backgroundCheckVerifiedAt: row.background_check_verified_at || null,
           communications: communicationsByUserId.get(row.user_id) || null,
@@ -371,7 +375,7 @@ const handler = async (event) => {
     return jsonResponse(200, {
       currentUserId: context.user.id,
       canManage,
-      canInvite: directlyManagedMinistriesResult.rowCount > 0,
+      canInvite: canManage,
       canManageAll,
       canManageBackgroundChecks,
       members: Array.from(membersById.values()),
@@ -380,7 +384,7 @@ const handler = async (event) => {
         name: ministry.name,
         slug: ministry.slug,
       })),
-      invitableMinistries: directlyManagedMinistriesResult.rows.map((ministry) => ({
+      invitableMinistries: managedMinistriesResult.rows.map((ministry) => ({
         id: ministry.id,
         name: ministry.name,
         slug: ministry.slug,

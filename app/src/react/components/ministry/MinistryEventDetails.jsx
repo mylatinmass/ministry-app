@@ -455,7 +455,9 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       isRequired: responsibility.isRequired,
       requiredLevelId: responsibility.requiredLevelId || "",
       requiredGroupId: responsibility.requiredGroupId || "",
-      relativeStartMinutes: responsibility.relativeStartMinutes,
+      relativeStartMinutes: responsibility.responsibilityType === "time_slot" && responsibility.dutyStartTime
+        ? Math.round((Date.parse(responsibility.dutyStartTime) - Date.parse(displayedEvent.start_time)) / 60_000)
+        : responsibility.relativeStartMinutes,
       instructions: responsibility.isPublicAssignment ? responsibility.description : responsibility.instructions,
     })
   }
@@ -697,7 +699,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   }
 
   const autoAssign = () => {
-    const problematicUserIds = new Set()
+    const problematicAssignmentIds = new Set()
     for (const responsibility of details?.responsibilities || []) {
       if (!responsibility.canManage) continue
       for (const assignment of responsibility.assignments || []) {
@@ -707,15 +709,10 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           assignment.substitutionRequest?.status === "pending" ||
           assignment.conflictCount > 0
         ) {
-          problematicUserIds.add(assignment.userId)
+          problematicAssignmentIds.add(assignment.id)
         }
       }
     }
-    const selected = new Set(
-      Object.values(assignmentSelections)
-        .map((slot) => slot?.userId)
-        .filter((userId) => userId && !problematicUserIds.has(userId)),
-    )
     const next = { ...assignmentSelections }
     for (const responsibility of details?.responsibilities || []) {
       if (responsibility.isPublicAssignment || !responsibility.canManage) continue
@@ -735,14 +732,14 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           (candidate) =>
             candidate.automaticEligible !== false &&
             candidate.userId !== currentAssignment?.userId &&
-            !selected.has(candidate.userId),
+            !overlapsSelection(next, responsibility, slotKey, candidate.userId, problematicAssignmentIds),
         )
         if (member) {
+          problematicAssignmentIds.delete(currentAssignment?.id)
           next[slotKey] = {
             assignmentId: currentAssignment?.id || "",
             userId: member.userId,
           }
-          selected.add(member.userId)
         } else if (needsReplacement) {
           next[slotKey] = {
             assignmentId: currentAssignment.id,
@@ -1026,11 +1023,16 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     },
     {},
   )
-  const selectedAssignmentUserIds = new Set(
-    Object.values(assignmentSelections)
-      .map((slot) => slot?.userId)
-      .filter(Boolean),
-  )
+  const overlapsSelection = (selections, responsibility, slotKey, userId, excludedIds) =>
+    Object.entries(selections).some(([key, selection]) => {
+      if (key === slotKey || selection.userId !== userId || excludedIds?.has(selection.assignmentId)) return false
+      const other = activeResponsibilities.find((item) => item.id === key.split(":")[0])
+      return other && (
+        other.id === responsibility.id ||
+        (Date.parse(responsibility.dutyStartTime) < Date.parse(other.dutyEndTime) &&
+          Date.parse(other.dutyStartTime) < Date.parse(responsibility.dutyEndTime))
+      )
+    })
   const readiness = (details?.responsibilities || []).reduce(
     (summary, responsibility) => {
       if (responsibility.isRequired) {
@@ -1068,8 +1070,45 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     0,
   )
   const eventDescription = displayedEvent.description?.trim()
+  const canShareEvent = (details?.canManageEvent || details?.ministries?.some((ministry) => ministry.canManage)) &&
+    displayedEvent.status === "published" && displayedEvent.visibility !== "private"
+  const copyEventLink = async () => {
+    const url = new URL("/", window.location.origin)
+    url.searchParams.set("event", displayedEvent.id)
+    try {
+      await navigator.clipboard.writeText(url.href)
+      setMessage("Member signup link copied")
+    } catch {
+      setErrorMessage("Unable to copy the member signup link.")
+    }
+  }
+  const updateTimeSlot = async (change) => {
+    setSavingAssignmentId(change.assignmentId || change.responsibilityId)
+    setMessage("")
+    setErrorMessage("")
+    try {
+      const response = await fetch(getFunctionEndpoint("scheduling/events"), {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${window.sessionStorage.getItem(MINISTRY_SESSION_KEY)}`,
+        },
+        body: JSON.stringify({ ...change, eventId: displayedEvent.id }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.message)
+      setMessage(result.message)
+      await loadDetails()
+      window.dispatchEvent(new Event("ministry-events-updated"))
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setSavingAssignmentId("")
+    }
+  }
+
   const renderEventActions = (className = "") => {
-    if (!(details?.canManageEvent && onClone) && !canMessageParticipants) {
+    if (!(details?.canManageEvent && onClone) && !canMessageParticipants && !canShareEvent) {
       return null
     }
     return (
@@ -1082,6 +1121,12 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           >
             <DocumentDuplicateIcon className="size-5" />
             Clone
+          </button>
+        )}
+        {canShareEvent && (
+          <button type="button" onClick={copyEventLink}
+            className="rounded-xl border border-[#d8c7b8] bg-white px-4 py-2.5 text-sm font-semibold text-[#6f4f34] hover:bg-[#fbf8f4]">
+            Copy member signup link
           </button>
         )}
         {canMessageParticipants && (
@@ -2196,8 +2241,14 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                   </label>
                 )}
                 <label className="text-sm font-semibold text-gray-700">
-                  Time offset
-                  <select
+                  {responsibilityForm.responsibilityType === "time_slot" ? "Minutes after event start" : "Time offset"}
+                  {responsibilityForm.responsibilityType === "time_slot" ? (
+                    <input type="number" min="0" max="10080"
+                      value={responsibilityForm.relativeStartMinutes}
+                      onChange={(event) => updateResponsibilityField("relativeStartMinutes", Number(event.target.value))}
+                      className="mt-2 h-10 w-full rounded-lg border border-gray-200 px-3 font-normal"
+                    />
+                  ) : <select
                     value={responsibilityForm.relativeStartMinutes}
                     onChange={(event) =>
                       updateResponsibilityField(
@@ -2213,7 +2264,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     <option value="-45">-45m</option>
                     <option value="-60">-1h</option>
                     <option value="-120">-2h</option>
-                  </select>
+                  </select>}
                 </label>
                 <label className="text-sm font-semibold text-gray-700 sm:col-span-2">
                   {editingPublicVolunteer ? "Description on the public signup page" : "Instructions"}
@@ -2413,6 +2464,18 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                 : ""}
                             </p>
                             )}
+                            {responsibility.responsibilityType === "time_slot" && responsibility.dutyStartTime && (
+                              <p className="mt-1 text-sm text-gray-600">
+                                {formatDutyTime(responsibility.dutyStartTime)} – {formatDutyTime(responsibility.dutyEndTime)}
+                              </p>
+                            )}
+                            {responsibility.canRequestSlot && (
+                              <button type="button" disabled={Boolean(savingAssignmentId)}
+                                onClick={() => updateTimeSlot({ action: "request_time_slot", responsibilityId: responsibility.id })}
+                                className="mt-2 rounded-lg border border-[#d8c7b8] bg-white px-3 py-2 text-sm font-semibold text-[#6f4f34] disabled:opacity-50">
+                                Request this slot
+                              </button>
+                            )}
                             {responsibility.instructions && (
                               <p className="mt-1 text-sm text-gray-500">
                                 {responsibility.instructions}
@@ -2464,6 +2527,23 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                         <span className="text-xs font-semibold text-red-600">
                                           Can’t make it
                                         </span>
+                                      )}
+                                      {assignment.awaitingSlotApproval && (
+                                        <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">Awaiting approval</span>
+                                      )}
+                                      {assignment.awaitingSlotApproval && canManage && (
+                                        <>
+                                          <button type="button" disabled={Boolean(savingAssignmentId)}
+                                            onClick={() => updateTimeSlot({ action: "review_time_slot", assignmentId: assignment.id, approve: true })}
+                                            className="rounded-lg border border-green-200 px-2 py-1 text-xs font-semibold text-green-800">
+                                            Approve
+                                          </button>
+                                          <button type="button" disabled={Boolean(savingAssignmentId)}
+                                            onClick={() => updateTimeSlot({ action: "review_time_slot", assignmentId: assignment.id, approve: false })}
+                                            className="rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-800">
+                                            Decline
+                                          </button>
+                                        </>
                                       )}
                                       {assignment.isVolunteer && canManage && (
                                         <span className="w-full text-[11px] text-gray-600">
@@ -2567,7 +2647,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                                 value={member.userId}
                                                 disabled={
                                                   member.userId !== selection.userId &&
-                                                  selectedAssignmentUserIds.has(member.userId)
+                                                  overlapsSelection(assignmentSelections, responsibility, slotKey, member.userId)
                                                 }
                                               >
                                                 {member.firstName} {member.lastName}

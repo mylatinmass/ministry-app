@@ -824,7 +824,7 @@ assert.match(accessRequestServer, /firstName/)
 assert.doesNotMatch(accessRequestUi, /name="(?:chapel|ministry)"/)
 assert.match(
   ministryMembers,
-  /Only a global administrator can review unassigned access requests/
+  /listPendingAccessRequests\(client, user\)/
 )
 assert.match(ministryMembers, /approve_access_request/)
 assert.match(ministryLogin, /authMethod: "password"/)
@@ -1021,7 +1021,7 @@ assert.match(schedulingEvents, /event\.matching_conflicts_resolved/)
 assert.match(eventDetails, /Apply to matching conflicts/)
 assert.match(eventDetails, /action:\s*"save_assignments"/)
 assert.match(schedulingEvents, /preview_template_assignments/)
-assert.match(schedulingEvents, /A member can fill only one position in an event/)
+assert.match(schedulingEvents, /A member cannot fill overlapping positions/)
 assert.match(schedulingEvents, /event\.assignments_saved/)
 assert.match(familyProfiles, /cancel_separation/)
 assert.match(familyProfiles, /separation\.cancelled/)

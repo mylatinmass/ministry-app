@@ -18,6 +18,39 @@ const AccessRequestApp = () => {
   const [status, setStatus] = React.useState("idle")
   const [feedback, setFeedback] = React.useState("")
 
+  const [formConfig, setFormConfig] = React.useState(null)
+  const [configError, setConfigError] = React.useState("")
+
+  React.useEffect(() => {
+    let controller
+    const loadConfig = () => {
+      controller?.abort()
+      controller = new AbortController()
+      setFormConfig(null)
+      setConfigError("")
+      setFeedback("")
+      setStatus("idle")
+      const code = window.location.hash.slice(1)
+      const endpoint = new URL(getFunctionEndpoint("ministry-access-request"), window.location.origin)
+      if (code) endpoint.searchParams.set("ministry", code)
+      fetch(endpoint, { signal: controller.signal })
+        .then(async (response) => {
+          const result = await response.json()
+          if (!response.ok) throw new Error(result.message)
+          setFormConfig({ ...result, code: code || null })
+        })
+        .catch((error) => {
+          if (error.name !== "AbortError") setConfigError(error.message)
+        })
+    }
+    loadConfig()
+    window.addEventListener("hashchange", loadConfig)
+    return () => {
+      controller?.abort()
+      window.removeEventListener("hashchange", loadConfig)
+    }
+  }, [])
+
   const updateField = (event) => {
     const { name, value } = event.target
     setForm((current) => ({ ...current, [name]: value }))
@@ -25,13 +58,18 @@ const AccessRequestApp = () => {
 
   const submitRequest = async (event) => {
     event.preventDefault()
+    if (!formConfig) return
     setStatus("submitting")
     setFeedback("")
     try {
       const response = await fetch(getFunctionEndpoint("ministry-access-request"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          ministryCode: formConfig.code,
+          eventId: new URLSearchParams(window.location.search).get("event"),
+        }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.message || "Unable to submit request")
@@ -54,13 +92,21 @@ const AccessRequestApp = () => {
         <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm sm:p-9">
           <header className="text-center">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#C1A387]">Ministries</p>
-            <h1 className="mt-2 century-font text-3xl text-[#6f4f34]">Request access</h1>
+            <h1 className="mt-2 century-font text-3xl text-[#6f4f34]">
+              {formConfig?.ministryName ? `Request to join ${formConfig.ministryName}` : "Request access"}
+            </h1>
             <p className="mt-3 text-sm leading-relaxed text-gray-600">
-              Tell us who you are. An administrator will review your request and assign the appropriate ministry before sending an invitation.
+              {formConfig?.ministryName
+                ? "A ministry administrator will review your request. If approved, you’ll receive an invitation to join by email."
+                : "Tell us who you are. An administrator will review your request before sending an invitation."}
             </p>
           </header>
 
-          {status === "success" ? (
+          {configError ? (
+            <p role="alert" className="mt-6 text-center text-sm font-semibold text-red-700">{configError}</p>
+          ) : !formConfig ? (
+            <p role="status" className="mt-6 text-center text-sm text-gray-600">Loading request form…</p>
+          ) : status === "success" ? (
             <div className="mt-8 rounded-xl border border-green-200 bg-green-50 p-5 text-center">
               <p role="status" className="font-semibold text-green-800">{feedback}</p>
               <p className="mt-2 text-sm text-green-700">You do not need to submit another request.</p>

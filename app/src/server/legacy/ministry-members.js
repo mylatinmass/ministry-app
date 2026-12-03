@@ -1,3 +1,5 @@
+const { normalizeAccessCode, isAccessCode } = require("./helper/ministry-access-links")
+const { listPendingAccessRequests } = require("./helper/access-request-review")
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const { existingMemberEligibility } = require("./helper/existing-member-eligibility")
@@ -396,6 +398,7 @@ const listMembers = async (client, user, ministryId, canAddExisting = false) => 
     requestsResult,
     levelsResult,
     accessRequestsResult,
+    accessLinkResult,
   ] = await Promise.all([
     client.query(
       `
@@ -504,16 +507,16 @@ const listMembers = async (client, user, ministryId, canAddExisting = false) => 
       `,
       [ministryId]
     ),
-    isGlobalManager(user)
-      ? client.query(
-          `
-            SELECT id, first_name, last_name, created_at
-            FROM ministry_access_requests
-            WHERE status = 'pending'
-            ORDER BY created_at
-          `
-        )
-      : Promise.resolve({ rows: [] }),
+    listPendingAccessRequests(client, user).then((requests) => ({
+      rows: requests.filter((request) =>
+        request.source_ministry_id ? request.source_ministry_id === ministryId :
+          request.event_id ? request.event_ministry_ids.includes(ministryId) : isGlobalManager(user)
+      ),
+    })),
+    client.query(
+      "SELECT code FROM ministry_access_links WHERE ministry_id = $1 AND retired_at IS NULL",
+      [ministryId]
+    ),
   ])
 
   const existingMembers = canAddExisting
@@ -540,6 +543,7 @@ const listMembers = async (client, user, ministryId, canAddExisting = false) => 
   return jsonResponse(200, {
     canManage: true,
     canAddExisting,
+    accessCode: accessLinkResult.rows[0]?.code || null,
     existingMembers: existingMembers.rows.map((member) => ({
       id: member.id,
       firstName: member.first_name,
@@ -619,6 +623,8 @@ const listMembers = async (client, user, ministryId, canAddExisting = false) => 
       firstName: request.first_name,
       lastName: request.last_name,
       requestedAt: request.created_at,
+      eventTitle: request.event_title || null,
+      ministryName: request.requested_ministry_name || null,
     })),
   })
 }
@@ -629,7 +635,8 @@ const createInvitation = async (
   user,
   actor,
   managedMinistries,
-  body
+  body,
+  accessReview
 ) => {
   const requestedUserId = body.userId?.toString().trim() || ""
   let email = normalizeEmail(body.email)
@@ -808,6 +815,7 @@ const createInvitation = async (
         },
       })
     }
+    await accessReview?.recordReview()
     await client.query("COMMIT")
   } catch (error) {
     await client.query("ROLLBACK")
@@ -818,7 +826,7 @@ const createInvitation = async (
     await sendMinistryInvitationEmail({
       email,
       ministries: invitationMinistries,
-      acceptUrl: buildInvitationUrl(event, token, "accept"),
+      acceptUrl: buildInvitationUrl(event, token, "accept", accessReview?.eventId),
       declineUrl: buildInvitationUrl(event, token, "decline"),
       expiresAt,
     })
@@ -831,7 +839,7 @@ const createInvitation = async (
       `,
       [invitationId]
     )
-    throw error
+    throw Object.assign(error, { invitationDeliveryFailed: true })
   }
 
   return jsonResponse(201, {
@@ -1807,90 +1815,150 @@ const updateMembership = async (
     }
   }
 
-  if (["approve_access_request", "decline_access_request"].includes(action)) {
-    if (!isGlobalManager(user)) {
-      return jsonResponse(403, {
-        message:
-          "Only a global administrator can review unassigned access requests",
-      })
-    }
+  if (action === "update_access_link") {
     if (!canManageMinistry(managedMinistries, ministryId)) {
       return jsonResponse(403, { message: "You cannot manage this ministry" })
     }
+    const code = normalizeAccessCode(body.code)
+    const previousCode = normalizeAccessCode(body.previousCode)
+    if (!isAccessCode(code)) {
+      return jsonResponse(400, { message: "Use 1–90 letters, numbers, or hyphens, starting with a letter or number." })
+    }
+    if (code === previousCode) return jsonResponse(200, { message: "Invite link is already current" })
+    await client.query("BEGIN")
+    try {
+      const retired = await client.query(
+        `UPDATE ministry_access_links SET retired_at = now()
+         WHERE ministry_id = $1 AND code = $2 AND retired_at IS NULL RETURNING code`,
+        [ministryId, previousCode]
+      )
+      if (!retired.rowCount) {
+        await client.query("ROLLBACK")
+        return jsonResponse(409, { message: "The invite link changed. Reload Members and try again." })
+      }
+      const newLink = await client.query(
+        `INSERT INTO ministry_access_links (code, ministry_id)
+         VALUES ($1, $2) ON CONFLICT (code) DO NOTHING RETURNING code`,
+        [code, ministryId]
+      )
+      if (!newLink.rowCount) {
+        await client.query("ROLLBACK")
+        return jsonResponse(409, { message: "That invite link is already in use or was used before. Choose a different ending." })
+      }
+      await writeLevelAudit(client, {
+        actor, user, action: "ministry.access_link_updated", entityType: "ministry",
+        entityId: ministryId, ministryId, beforeData: { code: previousCode }, afterData: { code },
+      })
+      await client.query("COMMIT")
+      return jsonResponse(200, { message: "Invite link updated. The previous link has expired." })
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {})
+      throw error
+    }
+  }
+
+  if (["approve_access_request", "decline_access_request"].includes(action)) {
     const requestId = body.requestId?.toString()
     if (!requestId) {
       return jsonResponse(400, { message: "Access request is required" })
     }
-    const requestResult = await client.query(
-      `
-        SELECT id, first_name, last_name, email, phone, message, status, created_at
-        FROM ministry_access_requests
-        WHERE id = $1 AND status = 'pending'
-        LIMIT 1
-      `,
-      [requestId]
-    )
-    const accessRequest = requestResult.rows[0]
+    const accessRequest = (await listPendingAccessRequests(client, user))
+      .find((request) => request.id === requestId)
     if (!accessRequest) {
       return jsonResponse(404, { message: "Access request not found" })
     }
 
-    if (action === "approve_access_request") {
-      const invitationResponse = await createInvitation(
-        client,
-        event,
-        user,
-        actor,
-        managedMinistries,
-        {
-          email: accessRequest.email,
-          ministryIds: [ministryId],
-        }
-      )
-      if (
-        invitationResponse.statusCode < 200 ||
-        invitationResponse.statusCode >= 300
-      ) {
-        return invitationResponse
+    const eventMinistries = accessRequest.event_ministry_ids || []
+    const approvalMinistryId = action === "approve_access_request"
+      ? accessRequest.source_ministry_id || ministryId || accessRequest.ministry_id
+      : null
+    let invitationMinistries = managedMinistries
+    if (eventMinistries.length) {
+      if (approvalMinistryId && !eventMinistries.includes(approvalMinistryId)) {
+        return jsonResponse(403, { message: "Choose a ministry associated with this event" })
       }
+      const creatorMinistry = accessRequest.event_id && approvalMinistryId
+        ? await client.query(
+            `SELECT id, name, slug FROM ministries
+             WHERE id = $1 AND status = 'active'
+               AND EXISTS (SELECT 1 FROM events WHERE id = $2 AND created_by = $3)`,
+            [approvalMinistryId, accessRequest.event_id, user.id]
+          )
+        : { rows: [] }
+      invitationMinistries = [...managedMinistries, ...creatorMinistry.rows.filter(
+        (ministry) => !canManageMinistry(managedMinistries, ministry.id)
+      )]
+    }
+    if (action === "approve_access_request" &&
+        !canManageMinistry(invitationMinistries, approvalMinistryId)) {
+      return jsonResponse(403, { message: "Choose a ministry you can approve this request for" })
     }
 
     const nextStatus =
       action === "approve_access_request" ? "approved" : "declined"
-    const updateResult = await client.query(
-      `
-        UPDATE ministry_access_requests
-        SET status = $2,
-            reviewed_by = $3,
-            assigned_ministry_id = CASE WHEN $2 = 'approved' THEN $4 ELSE NULL END,
-            reviewed_at = now(),
-            updated_at = now()
-        WHERE id = $1 AND status = 'pending'
-        RETURNING id
-      `,
-      [requestId, nextStatus, actor.id, ministryId]
-    )
-    if (!updateResult.rowCount) {
-      return jsonResponse(409, {
-        message: "This access request was already reviewed",
+    const recordReview = async () => {
+      const updateResult = await client.query(
+        `
+          UPDATE ministry_access_requests
+          SET status = $2,
+              reviewed_by = $3,
+              assigned_ministry_id = CASE WHEN $2 = 'approved' THEN $4::UUID ELSE NULL END,
+              reviewed_at = now(),
+              updated_at = now()
+          WHERE id = $1 AND status = 'pending'
+          RETURNING id
+        `,
+        [requestId, nextStatus, actor.id, approvalMinistryId || null]
+      )
+      if (!updateResult.rowCount) {
+        throw Object.assign(new Error("This access request was already reviewed"), { status: 409 })
+      }
+      await writeLevelAudit(client, {
+        actor,
+        user,
+        action: `ministry_access_request.${nextStatus}`,
+        entityType: "ministry_access_request",
+        entityId: requestId,
+        ministryId: approvalMinistryId,
+        beforeData: {
+          status: "pending",
+          createdAt: accessRequest.created_at,
+        },
+        afterData: {
+          status: nextStatus,
+          assignedMinistryId: nextStatus === "approved" ? approvalMinistryId : null,
+        },
       })
     }
-    await writeLevelAudit(client, {
-      actor,
-      user,
-      action: `ministry_access_request.${nextStatus}`,
-      entityType: "ministry_access_request",
-      entityId: requestId,
-      ministryId,
-      beforeData: {
-        status: accessRequest.status,
-        createdAt: accessRequest.created_at,
-      },
-      afterData: {
-        status: nextStatus,
-        assignedMinistryId: nextStatus === "approved" ? ministryId : null,
-      },
-    })
+    if (nextStatus === "approved") {
+      const request = await client.query(
+        "SELECT email FROM ministry_access_requests WHERE id = $1 AND status = 'pending'",
+        [requestId]
+      )
+      if (!request.rowCount) return jsonResponse(409, { message: "This access request was already reviewed" })
+      const invitation = await createInvitation(client, event, user, actor, invitationMinistries, {
+        email: request.rows[0].email, ministryIds: [approvalMinistryId],
+      }, { recordReview, eventId: accessRequest.event_id }).catch(async (error) => {
+        if (error.invitationDeliveryFailed) {
+          await client.query(`
+            UPDATE ministry_access_requests SET status = 'pending', reviewed_by = NULL,
+              assigned_ministry_id = NULL, reviewed_at = NULL, updated_at = now()
+            WHERE id = $1 AND status = 'approved' AND reviewed_by = $2
+          `, [requestId, actor.id])
+        }
+        throw error
+      })
+      if (invitation.statusCode >= 300) return invitation
+    } else {
+      await client.query("BEGIN")
+      try {
+        await recordReview()
+        await client.query("COMMIT")
+      } catch (error) {
+        await client.query("ROLLBACK")
+        throw error
+      }
+    }
     return jsonResponse(200, {
       success: true,
       message:
@@ -2674,6 +2742,30 @@ const handler = async (event) => {
     const user = context.user
 
     if (event.httpMethod === "GET") {
+      if (event.queryStringParameters?.accessRequests === "count") {
+        return jsonResponse(200, { count: context.isEmailLinkSession ? 0 :
+          await listPendingAccessRequests(client, user, { countOnly: true }) })
+      }
+      if (event.queryStringParameters?.accessRequests === "true") {
+        if (context.isEmailLinkSession) return jsonResponse(200, { requests: [] })
+        const requests = await listPendingAccessRequests(client, user)
+        if (!requests.length) return jsonResponse(200, { requests: [] })
+        const managed = await getManagedMinistries(client, user)
+        const ministries = await client.query("SELECT id, name FROM ministries WHERE status = 'active' ORDER BY name")
+        return jsonResponse(200, { requests: requests.map((request) => ({
+          id: request.id, firstName: request.first_name, lastName: request.last_name,
+          eventTitle: request.event_title, eventId: request.event_id,
+          ministryId: request.source_ministry_id || request.ministry_id,
+          ministryName: request.requested_ministry_name,
+          fixedMinistry: Boolean(request.source_ministry_id),
+          ministries: request.source_ministry_id
+            ? managed.filter((ministry) => ministry.id === request.source_ministry_id)
+            : request.event_ministry_ids?.length
+            ? ministries.rows.filter((ministry) => request.event_ministry_ids.includes(ministry.id) &&
+                (request.event_created_by === user.id || canManageMinistry(managed, ministry.id)))
+            : managed,
+        })) })
+      }
       const ministryId = event.queryStringParameters?.ministryId?.toString()
       if (!ministryId)
         return jsonResponse(400, { message: "Ministry is required" })
@@ -2710,6 +2802,7 @@ const handler = async (event) => {
       body
     )
   } catch (error) {
+    if (error.status === 409) return jsonResponse(409, { message: error.message })
     console.error("Unable to manage ministry members:", error)
     if (error.code === "23505") {
       return jsonResponse(409, {

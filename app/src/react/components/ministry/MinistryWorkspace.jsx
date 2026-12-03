@@ -1,3 +1,4 @@
+import { PendingAccessBadge, usePendingAccessCount } from "./MinistryAccessRequests"
 import * as React from "react"
 import { Link } from "../../compat/gatsby"
 import {
@@ -27,6 +28,7 @@ const accessLabels = {
 }
 
 const MinistryWorkspace = ({ data }) => {
+  const pendingAccessCount = usePendingAccessCount()
   const isMember = data.ministry.accessLevel === "member"
   const hasGlobalAccess = ["owner", "super_admin"].includes(
     data.user.globalRole,
@@ -248,6 +250,7 @@ const MinistryWorkspace = ({ data }) => {
                   >
                     <Icon className="size-5 shrink-0" />
                     <span className="flex-1">{section.label}</span>
+                    {section.id === "members" && <PendingAccessBadge count={pendingAccessCount} />}
                     {section.id === "messages" && messageUnreadCount > 0 && (
                       <span
                         className="size-2 shrink-0 rounded-full bg-orange-400"
@@ -513,6 +516,7 @@ const MinistryWorkspace = ({ data }) => {
                   >
                     <Icon className="size-5" />
                     <span className="flex-1">{section.label}</span>
+                    {section.id === "members" && <PendingAccessBadge count={pendingAccessCount} />}
                     {section.id === "messages" && messageUnreadCount > 0 && (
                       <span
                         className="size-2 shrink-0 rounded-full bg-orange-400"

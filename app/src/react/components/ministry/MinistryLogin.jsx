@@ -5,6 +5,11 @@ import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
 const MINISTRY_SESSION_KEY = "ministry_jwt"
 
 const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
+  const eventId = typeof window === "undefined" ? "" :
+    new URLSearchParams(window.location.search).get("event") || ""
+  const requestAccessUrl = eventId
+    ? `/access-request?event=${encodeURIComponent(eventId)}`
+    : "/access-request"
   const [username, setUsername] = React.useState("")
   const [password, setPassword] = React.useState("")
   const [errorMessage, setErrorMessage] = React.useState("")
@@ -51,7 +56,7 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
       const response = await fetch(getFunctionEndpoint("ministry-login-link"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, eventId }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.message || "Unable to send sign-in link")
@@ -70,7 +75,7 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
           Ministries Login
         </h1>
         <p className="text-center text-sm text-gray-500">
-          Enter your username or email and password.
+          {eventId ? "Sign in to open the event and see available slots." : "Enter your username or email and password."}
         </p>
         <form onSubmit={handleSubmit} className="flex w-full flex-col gap-4">
         <label className="w-full">
@@ -127,7 +132,7 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
         {!passwordOnly && (
           <p className="text-center text-sm text-gray-500">
             Not registered?{" "}
-            <Link className="font-semibold text-[#896542] underline" to="/access-request">
+            <Link className="font-semibold text-[#896542] underline" to={requestAccessUrl}>
               Request access
             </Link>
             .

@@ -22,6 +22,7 @@ const handler = async (event) => {
   let body
   try { body = JSON.parse(event.body || "{}") } catch { return jsonResponse(400, { message: "Invalid request" }) }
   const email = normalizeEmail(body.email)
+  const eventId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.eventId || "") ? body.eventId : null
   if (!isValidEmail(email)) return jsonResponse(400, { message: "Enter a valid email address." })
   const connectionString = process.env.MINISTRY_DATABASE_URL
   if (!connectionString) return jsonResponse(500, { message: "Ministries login is not configured" })
@@ -77,7 +78,7 @@ const handler = async (event) => {
       )
       await sendMinistryLoginLinkEmail({
         email: user.email,
-        loginUrl: buildLoginLinkUrl(event, token),
+        loginUrl: buildLoginLinkUrl(event, token, eventId),
         expiresAt,
       })
       await client.query("COMMIT")

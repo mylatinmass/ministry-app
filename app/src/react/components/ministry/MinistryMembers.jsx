@@ -1,3 +1,4 @@
+import MinistryInviteLink from "./MinistryInviteLink"
 import * as React from "react"
 import {
   AcademicCapIcon,
@@ -239,6 +240,9 @@ const MinistryMembers = ({ data, activeAction }) => {
         return true
       }
       await loadMembers()
+      if (["approve_access_request", "decline_access_request"].includes(membershipChange.action)) {
+        window.dispatchEvent(new Event("ministry-events-updated"))
+      }
       return true
     } catch (error) {
       setErrorMessage(error.message)
@@ -487,6 +491,10 @@ const MinistryMembers = ({ data, activeAction }) => {
         >
           {errorMessage || message}
         </div>
+      )}
+
+      {memberData.accessCode && ["roster", "add-member", "member-access"].includes(activeAction.id) && (
+        <MinistryInviteLink key={memberData.accessCode} code={memberData.accessCode} onSave={updateMembership} />
       )}
 
       {activeAction.id === "add-member" && (
@@ -1145,16 +1153,18 @@ const MinistryMembers = ({ data, activeAction }) => {
             })()}
           </div>
           <aside>
-            {memberData.canManageAll && (
+            {memberData.canManage && (
               <>
                 <h3 className="mb-4 century-font text-xl text-gray-900">Access requests</h3>
                 <p className="mb-3 text-xs leading-relaxed text-gray-500">
-                  These requests are not assigned to a chapel or ministry. Approving here sends an invitation for {data.ministry.name}.
+                  Approving here sends a {data.ministry.name} invitation.
                 </p>
                 <div className="mb-6 space-y-3">
                   {memberData.accessRequests?.length ? memberData.accessRequests.map((request) => (
                     <article key={request.id} className="rounded-xl border border-[#e6ddd4] bg-[#faf8f5] p-4">
                       <p className="font-semibold text-gray-900">{request.firstName} {request.lastName}</p>
+                      {request.ministryName && <p className="mt-1 text-sm text-gray-600">{request.ministryName} invite link</p>}
+                      {request.eventTitle && <p className="mt-1 text-sm text-gray-600">{request.eventTitle}</p>}
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button type="button" onClick={() => updateMembership({ action: "approve_access_request", requestId: request.id })} className="rounded-lg bg-[#896542] px-3 py-2 text-xs font-semibold text-white">Approve for this ministry</button>
                         <button type="button" onClick={() => updateMembership({ action: "decline_access_request", requestId: request.id })} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600">Decline</button>

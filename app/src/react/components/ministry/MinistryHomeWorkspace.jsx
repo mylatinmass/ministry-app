@@ -1,3 +1,4 @@
+import MinistryAccessRequests, { PendingAccessBadge, usePendingAccessCount } from "./MinistryAccessRequests"
 import * as React from "react"
 import { Link } from "../../compat/gatsby"
 import {
@@ -577,6 +578,7 @@ const MinistryCards = ({
 }
 
 const MinistryHomeWorkspace = ({ data }) => {
+  const pendingAccessCount = usePendingAccessCount()
   const hasGlobalAccess = ["owner", "super_admin"].includes(
     data.user.globalRole
   )
@@ -650,6 +652,17 @@ const MinistryHomeWorkspace = ({ data }) => {
     householdProfileColors,
     visibleProfileIds,
   ])
+  React.useEffect(() => {
+    const url = new URL(window.location.href)
+    const eventId = url.searchParams.get("event")
+    if (!eventId) return
+    const linkedEvent = calendarEvents.find((event) => event.id === eventId)
+    if (linkedEvent) {
+      setSelectedEvent(linkedEvent)
+      url.searchParams.delete("event")
+      window.history.replaceState(window.history.state, "", url)
+    }
+  }, [calendarEvents])
   const [alertsData, setAlertsData] = React.useState({ alerts: [], unreadCount: 0 })
   const [messageSummary, setMessageSummary] = React.useState({
     received: [],
@@ -1430,7 +1443,12 @@ const MinistryHomeWorkspace = ({ data }) => {
       />
     )
   } else if (sectionId === "members") {
-    content = <MinistryGlobalMembers />
+    content = (
+      <>
+        <MinistryAccessRequests count={pendingAccessCount} />
+        <MinistryGlobalMembers />
+      </>
+    )
   } else if (sectionId === "profile") {
     content = (
       <MinistryProfile
@@ -1476,6 +1494,7 @@ const MinistryHomeWorkspace = ({ data }) => {
                   >
                     <Icon className="size-5 shrink-0" />
                     <span className="flex-1">{section.label}</span>
+                    {section.id === "members" && <PendingAccessBadge count={pendingAccessCount} />}
                     {section.id === "messages" && messageSummary.unreadCount > 0 && (
                       <span
                         className="size-2 shrink-0 rounded-full bg-orange-400"
@@ -1622,6 +1641,7 @@ const MinistryHomeWorkspace = ({ data }) => {
                   >
                     <Icon className="size-5" />
                     <span className="flex-1">{section.label}</span>
+                    {section.id === "members" && <PendingAccessBadge count={pendingAccessCount} />}
                     {section.id === "messages" && messageSummary.unreadCount > 0 && (
                       <span
                         className="size-2 shrink-0 rounded-full bg-orange-400"

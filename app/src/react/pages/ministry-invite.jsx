@@ -46,6 +46,7 @@ const MinistryInvitePage = ({ location }) => {
     [location?.hash, location?.search]
   )
   const token = params.get("token") || ""
+  const eventId = params.get("event")
   const initialIntent = params.get("intent") === "decline" ? "decline" : "accept"
   const [invitation, setInvitation] = React.useState(null)
   const [intent, setIntent] = React.useState(initialIntent)
@@ -236,7 +237,9 @@ const MinistryInvitePage = ({ location }) => {
               )}
               <p className="mt-4 text-lg font-semibold text-gray-900">{message}</p>
               {status === "accepted" && (
-                <Link to="/" className="mt-6 inline-block rounded-xl bg-[#896542] px-6 py-3 font-semibold text-white">Open Ministries</Link>
+                <Link to={eventId ? `/?event=${encodeURIComponent(eventId)}` : "/"} className="mt-6 inline-block rounded-xl bg-[#896542] px-6 py-3 font-semibold text-white">
+                  {eventId ? "Open event" : "Open Ministries"}
+                </Link>
               )}
             </div>
           )}

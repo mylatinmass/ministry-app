@@ -209,17 +209,20 @@ export const eventFits = ({
 }) => {
   const localStart = zonedParts(start, timezone)
   const localEnd = zonedParts(end, timezone)
-  if (localStart.date !== localEnd.date) return false
-  const day = effectiveAvailabilityDay({
-    day: localStart.date,
-    policy,
-    rules,
-    overrides,
-    blocks,
-  })
-  return day.status === "available" && day.windows.some(
-    (window) => localStart.minutes >= window.start && localEnd.minutes <= window.end,
-  )
+  const date = new Date(`${localStart.date}T00:00:00Z`)
+  while (true) {
+    const key = date.toISOString().slice(0, 10)
+    const from = key === localStart.date ? localStart.minutes : 0
+    const until = key === localEnd.date ? localEnd.minutes : 1440
+    if (until > from) {
+      const day = effectiveAvailabilityDay({ day: key, policy, rules, overrides, blocks })
+      if (day.status !== "available" || !day.windows.some(
+        (window) => from >= window.start && until <= window.end,
+      )) return false
+    }
+    if (key >= localEnd.date) return true
+    date.setUTCDate(date.getUTCDate() + 1)
+  }
 }
 
 export const loadAvailabilityConfiguration = async (

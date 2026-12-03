@@ -6,6 +6,8 @@ import {
   monthAvailabilityDays,
 } from "../src/server/scheduling/availability-rules.ts"
 
+import { dutyWindow, dutyWindowsOverlap, hasDutyConflict } from "../src/server/scheduling/duty-windows.ts"
+
 const saturdayRule = {
   day_of_week: 6,
   start_time: "16:00",
@@ -223,5 +225,46 @@ test("timezone exclusion evaluation follows daylight-saving changes", () => {
     rules: [{ day_of_week: 0, start_time: "16:00", end_time: "17:00" }],
     overrides: [],
     blocks: [],
+  }), false)
+})
+
+
+test("overnight Adoration shifts use their individual hours within and across events", () => {
+  const event = {
+    start_time: "2026-12-04T19:30:00-05:00",
+    end_time: "2026-12-05T08:30:00-05:00",
+  }
+  const shift = (time, offset = 0) => dutyWindow(event, {
+    name: `Adoration Security ${time}`,
+    responsibility_type: "time_slot",
+    relative_start_minutes: offset,
+  })
+  const first = shift("7:30 p.m")
+  const next = shift("8:30 p.m")
+  const afterMidnight = shift("12:30 a.m")
+  assert.equal(new Date(afterMidnight.start).toISOString(), "2026-12-05T05:30:00.000Z")
+  assert.equal(dutyWindowsOverlap(first, next), false)
+  assert.equal(dutyWindowsOverlap(first, shift("Overlapping shift", 30)), true)
+  const duties = [{
+    ...first, responsibility_id: "first", event_id: "adoration", assignment_mode: "standard",
+  }]
+  assert.equal(hasDutyConflict(duties, "adoration", "next", next), false)
+  assert.equal(hasDutyConflict(duties, "separate-event", "overlap", first), true)
+  assert.equal(hasDutyConflict(duties, "separate-event", "no-overlap", next), false)
+})
+
+test("overnight availability checks the next calendar day", () => {
+  const options = {
+    start: "2026-12-04T19:30:00-05:00",
+    end: "2026-12-05T08:30:00-05:00",
+    timezone: "America/New_York",
+    policy: "generally_available",
+    rules: [],
+    overrides: [],
+  }
+  assert.equal(eventFits({ ...options, blocks: [] }), true)
+  assert.equal(eventFits({
+    ...options,
+    blocks: [{ start_date: "2026-12-05", end_date: "2026-12-05" }],
   }), false)
 })

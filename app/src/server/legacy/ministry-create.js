@@ -1,3 +1,4 @@
+const { createDefaultAccessLink } = require("./helper/ministry-access-links")
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const {
@@ -100,15 +101,24 @@ const handler = async (event) => {
     let suffix = 2
     while (usedSlugs.has(slug)) slug = `${baseSlug}-${suffix++}`
 
-    const result = await client.query(
-      `
-        INSERT INTO ministries (name, description, slug, status, created_by)
-        VALUES ($1, $2, $3, 'active', $4)
-        RETURNING id, slug, name, description, status
-      `,
-      [name, description, slug, context.user.id],
-    )
-    const ministry = result.rows[0]
+    let ministry
+    await client.query("BEGIN")
+    try {
+      const result = await client.query(
+        `
+          INSERT INTO ministries (name, description, slug, status, created_by)
+          VALUES ($1, $2, $3, 'active', $4)
+          RETURNING id, slug, name, description, status
+        `,
+        [name, description, slug, context.user.id],
+      )
+      ministry = result.rows[0]
+      await createDefaultAccessLink(client, ministry.id, ministry.slug)
+      await client.query("COMMIT")
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {})
+      throw error
+    }
     return jsonResponse(201, {
       ministry: {
         id: ministry.id,

@@ -1307,7 +1307,7 @@ const cancelSeparation = async (client, actor, body) => {
   }
 }
 
-const handler = async (event) => {
+const handler = async (event, notifyAdmins) => {
   if (!["GET", "POST", "PATCH"].includes(event.httpMethod)) {
     return jsonResponse(405, { message: "Method not allowed" })
   }
@@ -1363,7 +1363,11 @@ const handler = async (event) => {
       })
     }
     if (event.httpMethod === "POST" && body.action === "create_child") {
-      return await createChild(client, context.actor, body)
+      const result = await createChild(client, context.actor, body)
+      if (result.statusCode === 201) {
+        await notifyAdmins?.().catch(() => console.error("Unable to notify admins of a new child profile request"))
+      }
+      return result
     }
     if (event.httpMethod === "POST" && body.action === "set_calendar_color") {
       return await updateCalendarColor(client, context.actor, body)

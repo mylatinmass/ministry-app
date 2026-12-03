@@ -30,6 +30,7 @@ import {
   loadReliabilitySummaries,
 } from "./reliability"
 import { filterAvailableMemberIds } from "./availability-rules"
+import { dutyWindow, dutyWindowsOverlap, hasDutyConflict, loadAssignedDuties } from "./duty-windows"
 import { isAttendanceCall, syncAttendanceCallRosters } from "./attendance-calls"
 
 const EVENT_STATUSES = new Set([
@@ -141,7 +142,9 @@ const normalizeEventResponsibility = (body: any) => {
       { status: 400 },
     )
   }
-  if (![0, -15, -30, -45, -60, -120].includes(relativeStartMinutes)) {
+  if (responsibilityType === "time_slot"
+    ? !Number.isInteger(relativeStartMinutes) || relativeStartMinutes < 0 || relativeStartMinutes > 10080
+    : ![0, -15, -30, -45, -60, -120].includes(relativeStartMinutes)) {
     throw Object.assign(
       new Error("Choose a valid responsibility time offset"),
       { status: 400 },
@@ -2813,24 +2816,6 @@ const loadEventDetails = async (
             assignment.volunteer_phone,
             assignment.signup_source,
             assignment.created_at,
-            (
-              SELECT count(*)
-              FROM responsibility_assignments other_assignment
-              JOIN events other_event ON other_event.id = other_assignment.event_id
-              JOIN event_responsibilities other_responsibility
-                ON other_responsibility.id = other_assignment.responsibility_id
-              WHERE other_assignment.user_id = assignment.user_id
-                AND other_assignment.event_id <> assignment.event_id
-                AND other_assignment.status = ANY($4)
-                AND other_event.status NOT IN ('cancelled', 'archived')
-                AND other_event.start_time
-                  + COALESCE(other_responsibility.relative_start_minutes, 0)
-                    * INTERVAL '1 minute' < $3
-                AND other_event.end_time >
-                  $2::TIMESTAMPTZ
-                  + COALESCE(assigned_responsibility.relative_start_minutes, 0)
-                    * INTERVAL '1 minute'
-            ) AS conflict_count,
             COALESCE(member.first_name, assignment.volunteer_name) AS first_name,
             member.last_name,
             COALESCE(member.is_volunteer_profile, false) AS is_volunteer_profile
@@ -2842,7 +2827,7 @@ const loadEventDetails = async (
             AND assignment.status NOT IN ('cancelled', 'replaced')
           ORDER BY lower(COALESCE(member.last_name, '')), lower(COALESCE(member.first_name, assignment.volunteer_name))
         `,
-        [eventId, event.start_time, event.end_time, ACTIVE_ASSIGNMENT_STATUSES],
+        [eventId],
       )
   const substitutionState = await loadEventSubstitutionState(
     client,
@@ -2871,9 +2856,9 @@ const loadEventDetails = async (
               JOIN event_responsibilities monthly_responsibility
                 ON monthly_responsibility.id = monthly_assignment.responsibility_id
               WHERE monthly_assignment.user_id = member.id
-                AND monthly_assignment.status = ANY($5)
+                AND monthly_assignment.status = ANY($4)
                 AND date_trunc('month', monthly_event.start_time AT TIME ZONE 'America/New_York')
-                  = date_trunc('month', $6::TIMESTAMPTZ AT TIME ZONE 'America/New_York')
+                  = date_trunc('month', $5::TIMESTAMPTZ AT TIME ZONE 'America/New_York')
                 AND COALESCE(monthly_responsibility.ministry_id, monthly_event.ministry_id)
                   = COALESCE(responsibility.ministry_id, $2)
             )::INT AS ministry_monthly_count,
@@ -2882,9 +2867,9 @@ const loadEventDetails = async (
               FROM responsibility_assignments monthly_assignment
               JOIN events monthly_event ON monthly_event.id = monthly_assignment.event_id
               WHERE monthly_assignment.user_id = member.id
-                AND monthly_assignment.status = ANY($5)
+                AND monthly_assignment.status = ANY($4)
                 AND date_trunc('month', monthly_event.start_time AT TIME ZONE 'America/New_York')
-                  = date_trunc('month', $6::TIMESTAMPTZ AT TIME ZONE 'America/New_York')
+                  = date_trunc('month', $5::TIMESTAMPTZ AT TIME ZONE 'America/New_York')
             )::INT AS overall_monthly_count
           FROM event_responsibilities responsibility
           JOIN ministry_members membership
@@ -2914,47 +2899,6 @@ const loadEventDetails = async (
                   COALESCE(responsibility.ministry_id, $2)
                 AND granted_level.rank_order >= required_level.rank_order
               )
-            )
-            AND NOT EXISTS (
-              SELECT 1
-              FROM availability_blocks block
-              WHERE block.user_id = member.id
-                AND block.status = 'active'
-                AND (
-                  block.ministry_id IS NULL
-                  OR block.ministry_id = COALESCE(responsibility.ministry_id, $2)
-                )
-                AND block.start_date <= $4::DATE
-                AND block.end_date >= $4::DATE
-            )
-            AND NOT EXISTS (
-              SELECT 1
-              FROM responsibility_assignments current_assignment
-              JOIN event_responsibilities current_responsibility
-                ON current_responsibility.id = current_assignment.responsibility_id
-              WHERE current_assignment.event_id = $1
-                AND current_assignment.user_id = member.id
-                AND current_assignment.status NOT IN ('declined', 'cancelled')
-                AND current_responsibility.assignment_mode = 'standard'
-            )
-            AND NOT EXISTS (
-              SELECT 1
-              FROM responsibility_assignments other_assignment
-              JOIN events other_event
-                ON other_event.id = other_assignment.event_id
-              JOIN event_responsibilities other_responsibility
-                ON other_responsibility.id = other_assignment.responsibility_id
-              WHERE other_assignment.user_id = member.id
-                AND other_assignment.status = ANY($5)
-                AND other_event.id <> $1
-                AND other_event.status NOT IN ('cancelled', 'archived')
-                AND other_event.start_time
-                  + COALESCE(other_responsibility.relative_start_minutes, 0)
-                    * INTERVAL '1 minute' < $7
-                AND other_event.end_time >
-                  $6::TIMESTAMPTZ
-                  + COALESCE(responsibility.relative_start_minutes, 0)
-                    * INTERVAL '1 minute'
             )
           ORDER BY
             responsibility.id,
@@ -2989,9 +2933,9 @@ const loadEventDetails = async (
               JOIN event_responsibilities monthly_responsibility
                 ON monthly_responsibility.id = monthly_assignment.responsibility_id
               WHERE monthly_assignment.user_id = member.id
-                AND monthly_assignment.status = ANY($5)
+                AND monthly_assignment.status = ANY($4)
                 AND date_trunc('month', monthly_event.start_time AT TIME ZONE 'America/New_York')
-                  = date_trunc('month', $6::TIMESTAMPTZ AT TIME ZONE 'America/New_York')
+                  = date_trunc('month', $5::TIMESTAMPTZ AT TIME ZONE 'America/New_York')
                 AND COALESCE(monthly_responsibility.ministry_id, monthly_event.ministry_id)
                   = COALESCE(responsibility.ministry_id, $2)
             )::INT AS ministry_monthly_count,
@@ -3000,9 +2944,9 @@ const loadEventDetails = async (
               FROM responsibility_assignments monthly_assignment
               JOIN events monthly_event ON monthly_event.id = monthly_assignment.event_id
               WHERE monthly_assignment.user_id = member.id
-                AND monthly_assignment.status = ANY($5)
+                AND monthly_assignment.status = ANY($4)
                 AND date_trunc('month', monthly_event.start_time AT TIME ZONE 'America/New_York')
-                  = date_trunc('month', $6::TIMESTAMPTZ AT TIME ZONE 'America/New_York')
+                  = date_trunc('month', $5::TIMESTAMPTZ AT TIME ZONE 'America/New_York')
             )::INT AS overall_monthly_count
           FROM event_responsibilities responsibility
           JOIN ministry_members membership
@@ -3025,46 +2969,6 @@ const loadEventDetails = async (
                 AND granted_level.rank_order >= required_level.rank_order
               )
             )
-            AND NOT EXISTS (
-              SELECT 1
-              FROM availability_blocks block
-              WHERE block.user_id = member.id
-                AND block.status = 'active'
-                AND (
-                  block.ministry_id IS NULL
-                  OR block.ministry_id = COALESCE(responsibility.ministry_id, $2)
-                )
-                AND block.start_date <= $4::DATE
-                AND block.end_date >= $4::DATE
-            )
-            AND NOT EXISTS (
-              SELECT 1
-              FROM responsibility_assignments current_assignment
-              JOIN event_responsibilities current_responsibility
-                ON current_responsibility.id = current_assignment.responsibility_id
-              WHERE current_assignment.event_id = $1
-                AND current_assignment.user_id = member.id
-                AND current_assignment.status NOT IN ('declined', 'cancelled')
-                AND current_responsibility.assignment_mode = 'standard'
-            )
-            AND NOT EXISTS (
-              SELECT 1
-              FROM responsibility_assignments other_assignment
-              JOIN events other_event ON other_event.id = other_assignment.event_id
-              JOIN event_responsibilities other_responsibility
-                ON other_responsibility.id = other_assignment.responsibility_id
-              WHERE other_assignment.user_id = member.id
-                AND other_assignment.status = ANY($5)
-                AND other_event.id <> $1
-                AND other_event.status NOT IN ('cancelled', 'archived')
-                AND other_event.start_time
-                  + COALESCE(other_responsibility.relative_start_minutes, 0)
-                    * INTERVAL '1 minute' < $7
-                AND other_event.end_time >
-                  $6::TIMESTAMPTZ
-                  + COALESCE(responsibility.relative_start_minutes, 0)
-                    * INTERVAL '1 minute'
-            )
           ORDER BY
             responsibility.id,
             CASE membership.serving_preference
@@ -3083,14 +2987,38 @@ const loadEventDetails = async (
           eventId,
           event.ministry_id,
           manageableMinistryIds,
-          toChapelDateKey(event.start_time),
           ACTIVE_ASSIGNMENT_STATUSES,
           event.start_time,
-          event.end_time,
         ],
       )
     : { rows: [] }
 
+  const [rosterDuties, signupMemberships] = await Promise.all([
+    loadAssignedDuties(
+      client,
+      [...new Set<string>([
+        context.user.id,
+        ...assignmentResult.rows.map((assignment) => assignment.user_id).filter(Boolean),
+      ])],
+      new Date(event.start_time).getTime() - 2 * 60 * 60_000,
+      new Date(event.end_time).getTime(),
+      ACTIVE_ASSIGNMENT_STATUSES,
+    ),
+    event.status === "published" && event.visibility !== "private" &&
+      event.participation_type !== "volunteers" && responsibilityResult.rows.some(
+        (responsibility) => responsibility.responsibility_type === "time_slot" && !responsibility.is_public_assignment,
+      )
+      ? client.query(
+          `SELECT membership.ministry_id FROM ministry_members membership
+           JOIN ministry_accounts account ON account.id = membership.user_id
+           WHERE membership.user_id = $1 AND membership.status = 'active'
+             AND membership.serving_preference <> 'cannot_serve'
+             AND COALESCE(account.is_volunteer_profile, false) = false`,
+          [context.user.id],
+        )
+      : Promise.resolve({ rows: [] }),
+  ])
+  const signupMinistries = new Set(signupMemberships.rows.map((membership) => membership.ministry_id))
   const assignmentsByResponsibility = new Map<string, any[]>()
   const responsibilityById = new Map(
     responsibilityResult.rows.map((responsibility) => [
@@ -3163,9 +3091,14 @@ const loadEventDetails = async (
       prioryAllocationCheckedAt:
         assignment.priory_allocation_checked_at || null,
       createdAt: assignment.created_at,
-      conflictCount: canManageAssignment
-        ? Number(assignment.conflict_count)
+      conflictCount: canManageAssignment && ACTIVE_ASSIGNMENT_STATUSES.includes(assignment.status)
+        ? Number(hasDutyConflict(
+            rosterDuties.get(assignment.user_id) || [], event.id, responsibility.id,
+            dutyWindow(event, responsibility),
+          ))
         : 0,
+      awaitingSlotApproval: assignment.signup_source === "member_signup" &&
+        assignment.status === "interested" && responsibility.responsibility_type === "time_slot",
       canConfirm:
         assignment.user_id === context.user.id &&
         ["pending", "assigned"].includes(assignment.status) &&
@@ -3222,25 +3155,31 @@ const loadEventDetails = async (
   const candidateIds = Array.from(
     new Set(candidateResult.rows.map((candidate) => candidate.user_id)),
   )
-  const candidateAvailabilityByMinistry = new Map<string, Set<string>>()
-  for (const ministryId of new Set(
-    candidateResult.rows.map((candidate) => candidate.ministry_id),
-  )) {
-    const ministryCandidateIds = candidateResult.rows
-      .filter((candidate) => candidate.ministry_id === ministryId)
-      .map((candidate) => candidate.user_id)
-    candidateAvailabilityByMinistry.set(
-      ministryId,
-      new Set(
-        await filterAvailableMemberIds(
-          client,
-          ministryCandidateIds,
-          ministryId,
-          event.start_time,
-          event.end_time,
-        ),
-      ),
+  const scheduledDuties = await loadAssignedDuties(
+    client, candidateIds, new Date(event.start_time).getTime() - 120 * 60_000,
+    new Date(event.end_time).getTime(), ACTIVE_ASSIGNMENT_STATUSES,
+  )
+  const candidateAvailability = new Map<string, Set<string>>()
+  const candidatesBySlot = new Map<string, any[]>()
+  for (const candidate of candidateResult.rows) {
+    const candidates = candidatesBySlot.get(candidate.responsibility_id) || []
+    candidates.push(candidate)
+    candidatesBySlot.set(candidate.responsibility_id, candidates)
+  }
+  for (const [responsibilityId, candidates] of candidatesBySlot) {
+    const responsibility = responsibilityById.get(responsibilityId)
+    if (!responsibility) continue
+    const window = dutyWindow(event, responsibility)
+    if (window.end <= window.start) continue
+    const available = await filterAvailableMemberIds(
+      client,
+      candidates.filter(candidate => !hasDutyConflict(
+        scheduledDuties.get(candidate.user_id) || [], event.id, responsibilityId, window,
+      )).map(candidate => candidate.user_id),
+      candidates[0].ministry_id,
+      new Date(window.start), new Date(window.end),
     )
+    candidateAvailability.set(responsibilityId, new Set(available))
   }
   const reliabilitySummaries = await loadReliabilitySummaries(
     client,
@@ -3249,8 +3188,8 @@ const loadEventDetails = async (
   )
   for (const candidate of candidateResult.rows) {
     if (
-      !candidateAvailabilityByMinistry
-        .get(candidate.ministry_id)
+      !candidateAvailability
+        .get(candidate.responsibility_id)
         ?.has(candidate.user_id)
     ) {
       continue
@@ -3387,6 +3326,15 @@ const loadEventDetails = async (
           assignments,
         }
       }
+      const window = dutyWindow(event, responsibility)
+      const canRequestSlot = responsibility.responsibility_type === "time_slot" &&
+        (responsibility.assignment_mode || "standard") === "standard" &&
+        !responsibility.is_public_assignment && signupMinistries.has(responsibilityMinistryId) &&
+        window.start > Date.now() && window.start < window.end &&
+        !hasDutyConflict(rosterDuties.get(context.user.id) || [], event.id, responsibility.id, window) &&
+        Number(responsibility.assigned_quantity) < Number(responsibility.quantity_needed) &&
+        !assignments.some((assignment) => assignment.userId === context.user.id &&
+          !["declined", "cancelled"].includes(assignment.status))
       const canManageResponsibility =
         canManageAllResponsibilities ||
         (responsibilityMinistryId
@@ -3405,6 +3353,8 @@ const loadEventDetails = async (
       responsibilityType: responsibility.responsibility_type,
       quantityNeeded: Number(responsibility.quantity_needed),
       isPublicAssignment: Boolean(responsibility.is_public_assignment),
+      dutyStartTime: new Date(window.start).toISOString(),
+      dutyEndTime: new Date(window.end).toISOString(),
       unlimitedCapacity: Boolean(responsibility.unlimited_capacity),
       assignedQuantity: Number(responsibility.assigned_quantity),
       approvalRequired: responsibility.approval_required,
@@ -3423,6 +3373,7 @@ const loadEventDetails = async (
       status: responsibility.status,
       sortOrder: Number(responsibility.sort_order),
       canManage: canManageResponsibility,
+      canRequestSlot: Boolean(canRequestSlot),
       assignments,
       availableMembers:
         candidatesByResponsibility.get(responsibility.id) || [],
@@ -3888,22 +3839,10 @@ export const createEvents = async (
             assignment.templateResponsibilityId && assignment.userId,
         )
     : []
-  if (
-    new Set([
-      ...requestedAssignments.map((assignment: any) => assignment.userId),
-      ...inlineResponsibilities
-        .map((responsibility: any) => responsibility.preferred_assignee_user_id)
-        .filter(Boolean),
-    ]).size !==
-    requestedAssignments.length +
-      inlineResponsibilities.filter(
-        (responsibility: any) => responsibility.preferred_assignee_user_id,
-      ).length
-  ) {
-    throw Object.assign(
-      new Error("A member can fill only one position in an event"),
-      { status: 409 },
-    )
+  if (new Set(requestedAssignments.map((assignment: any) =>
+    assignment.templateResponsibilityId
+  )).size !== requestedAssignments.length) {
+    throw Object.assign(new Error("Select one preferred member per template position"), { status: 409 })
   }
   if (participationType === "volunteers" && requestedAssignments.length) {
     throw Object.assign(
@@ -4684,6 +4623,7 @@ const assignMemberToResponsibility = async (
   context: any,
   event: any,
   body: any,
+  selfSignup = false,
 ) => {
   if (["cancelled", "completed", "archived"].includes(event.status)) {
     throw Object.assign(
@@ -4697,7 +4637,7 @@ const assignMemberToResponsibility = async (
   await client.query(`SELECT id FROM events WHERE id = $1 FOR UPDATE`, [event.id])
 
   const responsibilityId = cleanText(body.responsibilityId, 100)
-  const userId = cleanText(body.userId, 100)
+  const userId = selfSignup ? context.user.id : cleanText(body.userId, 100)
   if (!responsibilityId || !userId) {
     throw Object.assign(
       new Error("Responsibility and member are required"),
@@ -4730,6 +4670,8 @@ const assignMemberToResponsibility = async (
         responsibility.id,
         COALESCE(responsibility.ministry_id, event.ministry_id) AS ministry_id,
         responsibility.name,
+        responsibility.responsibility_type,
+        responsibility.is_public_assignment,
         responsibility.quantity_needed,
         responsibility.required_ministry_level_id,
         responsibility.required_group_id,
@@ -4749,6 +4691,8 @@ const assignMemberToResponsibility = async (
         responsibility.id,
         COALESCE(responsibility.ministry_id, event.ministry_id) AS ministry_id,
         responsibility.name,
+        responsibility.responsibility_type,
+        responsibility.is_public_assignment,
         responsibility.quantity_needed,
         responsibility.required_ministry_level_id,
         NULL::UUID AS required_group_id,
@@ -4777,14 +4721,16 @@ const assignMemberToResponsibility = async (
       { status: 409 },
     )
   }
-  await requireMinistryAccess(
-    client,
-    context.user,
-    responsibility.ministry_id,
-    true,
-  )
+  const window = dutyWindow(event, responsibility)
+  if (selfSignup && (
+    event.status !== "published" || event.visibility === "private" ||
+    event.participation_type === "volunteers" || responsibility.is_public_assignment || !responsibility.ministry_id ||
+    responsibility.responsibility_type !== "time_slot" || window.start <= Date.now()
+  )) {
+    throw Object.assign(new Error("This slot is unavailable for member signup"), { status: 409 })
+  }
+  await requireMinistryAccess(client, context.user, responsibility.ministry_id, !selfSignup)
 
-  const eventDate = toChapelDateKey(event.start_time)
   const eligibleResult = await client.query(
     hasMinistryGroupSchema
       ? `
@@ -4792,7 +4738,7 @@ const assignMemberToResponsibility = async (
       FROM ministry_members membership
       JOIN ministry_accounts member ON member.id = membership.user_id
       LEFT JOIN ministry_levels required_level
-        ON required_level.id = $8
+        ON required_level.id = $3
       LEFT JOIN ministry_levels granted_level
         ON granted_level.id = membership.highest_level_id
       WHERE membership.ministry_id = $1
@@ -4800,7 +4746,7 @@ const assignMemberToResponsibility = async (
         AND membership.status = 'active'
         AND COALESCE(member.is_volunteer_profile, false) = false
         AND membership.serving_preference <> 'cannot_serve'
-        AND ($10::UUID IS NULL OR EXISTS (SELECT 1 FROM ministry_group_members group_member WHERE group_member.ministry_member_id = membership.id AND group_member.group_id = $10))
+        AND ($4::UUID IS NULL OR EXISTS (SELECT 1 FROM ministry_group_members group_member WHERE group_member.ministry_member_id = membership.id AND group_member.group_id = $4))
         AND (
           required_level.id IS NULL
           OR (
@@ -4808,53 +4754,13 @@ const assignMemberToResponsibility = async (
             AND granted_level.rank_order >= required_level.rank_order
           )
         )
-        AND NOT EXISTS (
-          SELECT 1
-          FROM availability_blocks block
-          WHERE block.user_id = member.id
-            AND block.status = 'active'
-            AND (
-              block.ministry_id IS NULL
-              OR block.ministry_id = $1
-            )
-            AND block.start_date <= $3::DATE
-            AND block.end_date >= $3::DATE
-        )
-        AND NOT EXISTS (
-          SELECT 1
-          FROM responsibility_assignments event_assignment
-          JOIN event_responsibilities event_assignment_responsibility
-            ON event_assignment_responsibility.id = event_assignment.responsibility_id
-          WHERE event_assignment.user_id = member.id
-            AND event_assignment.event_id = $5
-            AND event_assignment.status = ANY($4)
-            AND event_assignment_responsibility.assignment_mode = 'standard'
-        )
-        AND NOT EXISTS (
-          SELECT 1
-          FROM responsibility_assignments other_assignment
-          JOIN events other_event
-            ON other_event.id = other_assignment.event_id
-          JOIN event_responsibilities other_responsibility
-            ON other_responsibility.id = other_assignment.responsibility_id
-          WHERE other_assignment.user_id = member.id
-            AND other_assignment.status = ANY($4)
-            AND other_event.id <> $5
-            AND other_event.status NOT IN ('cancelled', 'archived')
-            AND other_event.start_time
-              + COALESCE(other_responsibility.relative_start_minutes, 0)
-                * INTERVAL '1 minute' < $7
-            AND other_event.end_time >
-              $6::TIMESTAMPTZ
-              + COALESCE($9::INT, 0) * INTERVAL '1 minute'
-        )
       LIMIT 1
     `
       : `
       SELECT member.id, member.first_name, member.last_name
       FROM ministry_members membership
       JOIN ministry_accounts member ON member.id = membership.user_id
-      LEFT JOIN ministry_levels required_level ON required_level.id = $8
+      LEFT JOIN ministry_levels required_level ON required_level.id = $3
       LEFT JOIN ministry_levels granted_level ON granted_level.id = membership.highest_level_id
       WHERE membership.ministry_id = $1
         AND membership.user_id = $2
@@ -4868,69 +4774,18 @@ const assignMemberToResponsibility = async (
             AND granted_level.rank_order >= required_level.rank_order
           )
         )
-        AND NOT EXISTS (
-          SELECT 1 FROM availability_blocks block
-          WHERE block.user_id = member.id
-            AND block.status = 'active'
-            AND (block.ministry_id IS NULL OR block.ministry_id = $1)
-            AND block.start_date <= $3::DATE
-            AND block.end_date >= $3::DATE
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM responsibility_assignments event_assignment
-          JOIN event_responsibilities event_assignment_responsibility
-            ON event_assignment_responsibility.id = event_assignment.responsibility_id
-          WHERE event_assignment.user_id = member.id
-            AND event_assignment.event_id = $5
-            AND event_assignment.status = ANY($4)
-            AND event_assignment_responsibility.assignment_mode = 'standard'
-        )
-        AND NOT EXISTS (
-          SELECT 1
-          FROM responsibility_assignments other_assignment
-          JOIN events other_event ON other_event.id = other_assignment.event_id
-          JOIN event_responsibilities other_responsibility
-            ON other_responsibility.id = other_assignment.responsibility_id
-          WHERE other_assignment.user_id = member.id
-            AND other_assignment.status = ANY($4)
-            AND other_event.id <> $5
-            AND other_event.status NOT IN ('cancelled', 'archived')
-            AND other_event.start_time
-              + COALESCE(other_responsibility.relative_start_minutes, 0)
-                * INTERVAL '1 minute' < $7
-            AND other_event.end_time >
-              $6::TIMESTAMPTZ
-              + COALESCE($9::INT, 0) * INTERVAL '1 minute'
-        )
       LIMIT 1
     `,
-    hasMinistryGroupSchema
-      ? [
-          responsibility.ministry_id,
-          userId,
-          eventDate,
-          ACTIVE_ASSIGNMENT_STATUSES,
-          event.id,
-          event.start_time,
-          event.end_time,
-          responsibility.required_ministry_level_id,
-          Number(responsibility.relative_start_minutes || 0),
-          responsibility.required_group_id,
-        ]
-      : [
-          responsibility.ministry_id,
-          userId,
-          eventDate,
-          ACTIVE_ASSIGNMENT_STATUSES,
-          event.id,
-          event.start_time,
-          event.end_time,
-          responsibility.required_ministry_level_id,
-          Number(responsibility.relative_start_minutes || 0),
-        ],
+    [responsibility.ministry_id, userId, responsibility.required_ministry_level_id,
+      ...(hasMinistryGroupSchema ? [responsibility.required_group_id] : [])],
   )
+  await client.query("SELECT id FROM ministry_accounts WHERE id = $1 FOR UPDATE", [userId])
+  const duties = await loadAssignedDuties(client, [userId], window.start, window.end, ACTIVE_ASSIGNMENT_STATUSES)
+  const available = window.start < window.end && (await filterAvailableMemberIds(
+    client, [userId], responsibility.ministry_id, new Date(window.start), new Date(window.end),
+  )).includes(userId)
   const member = eligibleResult.rows[0]
-  if (!member) {
+  if (!member || !available || hasDutyConflict(duties.get(userId) || [], event.id, responsibility.id, window)) {
     throw Object.assign(
       new Error(
         "This member is unavailable, already scheduled, or no longer eligible for this ministry",
@@ -4943,11 +4798,8 @@ const assignMemberToResponsibility = async (
     client,
     responsibility.ministry_id,
     userId,
-    new Date(
-      new Date(event.start_time).getTime() +
-        Number(responsibility.relative_start_minutes || 0) * 60_000,
-    ),
-    new Date(event.end_time),
+    new Date(window.start),
+    new Date(window.end),
   )
 
   const coverageResult = await client.query(
@@ -4987,16 +4839,20 @@ const assignMemberToResponsibility = async (
     )
   }
 
+  const status = selfSignup ? "interested" : "assigned"
+  const signupSource = selfSignup ? "member_signup" : "admin_assignment"
+  const assignedBy = selfSignup ? null : context.actor.id
   let assignment
   if (existing) {
     const updatedResult = await client.query(
       `
         UPDATE responsibility_assignments
-        SET status = 'assigned',
+        SET status = $4,
             quantity = 1,
             assigned_by = $2,
-            signup_source = 'admin_assignment',
-            notify_email = true,
+            signup_source = $5,
+            notify_email = $6,
+            confirmed_at = NULL,
             priory_allocation_id = $3,
             priory_allocation_conflict = false,
             priory_allocation_checked_at = CASE
@@ -5007,7 +4863,7 @@ const assignMemberToResponsibility = async (
         WHERE id = $1
         RETURNING *
       `,
-      [existing.id, context.actor.id, prioryAllocationId],
+      [existing.id, assignedBy, prioryAllocationId, status, signupSource, !selfSignup],
     )
     assignment = updatedResult.rows[0]
   } else {
@@ -5026,7 +4882,7 @@ const assignMemberToResponsibility = async (
           priory_allocation_conflict,
           priory_allocation_checked_at
         )
-        VALUES ($1, $2, $3, 1, 'assigned', $4, 'admin_assignment', true,
+        VALUES ($1, $2, $3, 1, $6, $4, $7, $8,
           $5, false, CASE WHEN $5 IS NULL THEN NULL ELSE now() END)
         RETURNING *
       `,
@@ -5034,8 +4890,11 @@ const assignMemberToResponsibility = async (
         event.id,
         responsibility.id,
         userId,
-        context.actor.id,
+        assignedBy,
         prioryAllocationId,
+        status,
+        signupSource,
+        !selfSignup,
       ],
     )
     assignment = createdResult.rows[0]
@@ -5060,30 +4919,82 @@ const assignMemberToResponsibility = async (
     `,
     [responsibility.id],
   )
-  await markEventMinistryChanged(
-    client,
-    event.id,
-    responsibility.ministry_id,
-  )
+  if (!selfSignup) await markEventMinistryChanged(client, event.id, responsibility.ministry_id)
   await writeSchedulingAudit(client, context, {
-    action: "responsibility_assignment.assigned",
+    action: selfSignup ? "responsibility_assignment.requested" : "responsibility_assignment.assigned",
     entityType: "responsibility_assignment",
     entityId: assignment.id,
     ministryId: responsibility.ministry_id,
     afterData: {
       userId,
-      status: "assigned",
+      status,
       responsibilityId: responsibility.id,
     },
     metadata: {
       eventId: event.id,
-      eventDate,
+      eventDate: toChapelDateKey(event.start_time),
       responsibilityName: responsibility.name,
       memberName: `${member.first_name} ${member.last_name}`,
-      notificationStatus: "delivery_requested",
+      ...(selfSignup ? {} : { notificationStatus: "delivery_requested" }),
     },
   })
-  return { message: "Member assigned", assignmentId: assignment.id }
+  return { message: selfSignup ? "Slot requested. Awaiting approval." : "Member assigned", assignmentId: assignment.id }
+}
+
+const reviewTimeSlotRequest = async (client: PoolClient, context: any, event: any, body: any) => {
+  const assignmentId = cleanText(body.assignmentId, 100)
+  if (!assignmentId) throw Object.assign(new Error("Slot request is required"), { status: 400 })
+  const responsibilityResult = await client.query(
+    `SELECT assignment.id, assignment.user_id, assignment.responsibility_id, assignment.status,
+        COALESCE(responsibility.ministry_id, $3) AS ministry_id,
+        responsibility.name, responsibility.relative_start_minutes, responsibility.responsibility_type
+      FROM responsibility_assignments assignment
+      JOIN event_responsibilities responsibility ON responsibility.id = assignment.responsibility_id
+      WHERE assignment.id = $1 AND assignment.event_id = $2
+        AND assignment.signup_source = 'member_signup' AND assignment.status = 'interested'
+        AND responsibility.responsibility_type = 'time_slot' AND responsibility.status <> 'cancelled'
+      FOR UPDATE`,
+    [assignmentId, event.id, event.ministry_id],
+  )
+  const assignment = responsibilityResult.rows[0]
+  if (!assignment) throw Object.assign(new Error("This slot request is no longer pending"), { status: 409 })
+  await requireMinistryAccess(client, context.user, assignment.ministry_id, true)
+  const approved = body.approve === true
+  if (approved) {
+    const window = dutyWindow(event, assignment)
+    if (event.status !== "published" || window.start <= Date.now() || window.start >= window.end) {
+      throw Object.assign(new Error("This slot has already started or is unavailable"), { status: 409 })
+    }
+    await client.query("SELECT id FROM ministry_accounts WHERE id = $1 FOR UPDATE", [assignment.user_id])
+    const duties = await loadAssignedDuties(client, [assignment.user_id], window.start, window.end, ACTIVE_ASSIGNMENT_STATUSES)
+    if (hasDutyConflict(duties.get(assignment.user_id) || [], event.id, assignment.responsibility_id, window)) {
+      throw Object.assign(new Error("The member now has an overlapping assignment"), { status: 409 })
+    }
+  }
+  const status = approved ? "confirmed" : "declined"
+  await client.query(
+    `UPDATE responsibility_assignments
+     SET status = $2, assigned_by = $3,
+         confirmed_at = CASE WHEN $2 = 'confirmed' THEN now() ELSE NULL END,
+         updated_at = now()
+     WHERE id = $1`,
+    [assignment.id, status, context.actor.id],
+  )
+  if (!approved) {
+    await client.query(
+      `UPDATE event_responsibilities SET status = 'open', updated_at = now() WHERE id = $1`,
+      [assignment.responsibility_id],
+    )
+  }
+  await writeSchedulingAudit(client, context, {
+    action: approved ? "responsibility_assignment.approved" : "responsibility_assignment.declined",
+    entityType: "responsibility_assignment",
+    entityId: assignment.id,
+    ministryId: assignment.ministry_id,
+    beforeData: { status: "interested" },
+    afterData: { status },
+  })
+  return { message: approved ? "Slot request approved" : "Slot request declined" }
 }
 
 const saveEventAssignments = async (
@@ -5114,16 +5025,6 @@ const saveEventAssignments = async (
       status: 400,
     })
   }
-  const desiredUserIds = normalizedSlots
-    .map((slot: any) => slot.userId)
-    .filter(Boolean)
-  if (new Set(desiredUserIds).size !== desiredUserIds.length) {
-    throw Object.assign(
-      new Error("A member can fill only one position in an event"),
-      { status: 409 },
-    )
-  }
-
   const responsibilityIds = Array.from(
     new Set(normalizedSlots.map((slot: any) => slot.responsibilityId).filter(Boolean)),
   )
@@ -5131,6 +5032,9 @@ const saveEventAssignments = async (
     `
       SELECT
         responsibility.id,
+        responsibility.name,
+        responsibility.responsibility_type,
+        responsibility.relative_start_minutes,
         responsibility.quantity_needed,
         responsibility.is_public_assignment,
         COALESCE(responsibility.ministry_id, event.ministry_id) AS ministry_id
@@ -5147,6 +5051,18 @@ const saveEventAssignments = async (
     throw Object.assign(new Error("One or more positions are unavailable"), {
       status: 409,
     })
+  }
+  const responsibilityById = new Map(responsibilityResult.rows.map(row => [row.id, row]))
+  const selectedWindows = new Map<string, ReturnType<typeof dutyWindow>[]>()
+  for (const slot of normalizedSlots) {
+    if (!slot.userId) continue
+    const window = dutyWindow(event, responsibilityById.get(slot.responsibilityId))
+    const windows = selectedWindows.get(slot.userId) || []
+    if (windows.some(other => dutyWindowsOverlap(other, window))) {
+      throw Object.assign(new Error("A member cannot fill overlapping positions"), { status: 409 })
+    }
+    windows.push(window)
+    selectedWindows.set(slot.userId, windows)
   }
   for (const responsibility of responsibilityResult.rows) {
     if (responsibility.is_public_assignment) {
@@ -6070,6 +5986,12 @@ export const updateEvent = async (
     return declineAssignment(client, context, event, body)
   }
 
+  if (body.action === "request_time_slot") {
+    return assignMemberToResponsibility(client, context, event, body, true)
+  }
+  if (body.action === "review_time_slot") {
+    return reviewTimeSlotRequest(client, context, event, body)
+  }
   if (body.action === "assign_member") {
     return assignMemberToResponsibility(client, context, event, body)
   }

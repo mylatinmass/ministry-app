@@ -26,10 +26,11 @@ const getInvitationOrigin = (event = {}) => {
   return host ? `${protocol}://${host}` : "https://mylatinmass.com"
 }
 
-const buildInvitationUrl = (event, token, intent) => {
+const buildInvitationUrl = (event, token, intent, eventId) => {
   const url = new URL("/invite", getInvitationOrigin(event))
   const fragment = new URLSearchParams({ token })
   if (intent) fragment.set("intent", intent)
+  if (eventId) fragment.set("event", eventId)
   url.hash = fragment.toString()
   return url.toString()
 }

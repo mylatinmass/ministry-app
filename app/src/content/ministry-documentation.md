@@ -40,6 +40,41 @@ Use this file as the canonical source for the in-app Support → Documentation p
 5. The visitor enters the requested contact details and submits the RSVP.
 6. Review the registration from the event roster.
 
+## Share a members-only event signup link
+<!-- guide: auto -->
+
+**Purpose:** Let members request shifts and give people without an account a way to request access for that event.
+
+### How to
+
+1. Open a published event and select Copy member signup link.
+2. Share the link with the people you want to invite. Existing members can sign in and choose Request this slot beside each available time slot.
+3. Review the event roster. Approve or decline each row marked Awaiting approval. Members can request several shifts as long as their times do not overlap.
+
+## Share or change a ministry invite link
+<!-- guide: auto -->
+
+**Purpose:** Let applicants request to join a specific ministry without entering a separate invitation for each person.
+
+### How to
+
+1. Open Ministries, choose a ministry, and open Members.
+2. Under Ministry invite link, select Copy invite link and share it. The form names the ministry the applicant is requesting to join.
+3. Review incoming requests in Members under Access requests. Approval emails an invitation that adds the applicant to this ministry when they accept.
+4. To replace a shared link, enter a new Link ending and select Save new link. The old address expires and existing requests stay in the queue.
+
+## Review event access requests
+<!-- guide: auto -->
+
+**Purpose:** Give event creators, ministry administrators, and Super Admins one place to review who needs an account.
+
+### How to
+
+1. Open Members. The red count shows pending member approvals you can review.
+2. Under Access requests, find the requester and the event they came from.
+3. Choose the ministry and select Approve and send invitation, or select Decline. The invitation takes the requester back to the event after they finish joining.
+4. Super Admins can enable Telegram under My Profile to receive new access request alerts.
+
 ## Change appearance, text size, or browser language
 <!-- guide: auto -->
 

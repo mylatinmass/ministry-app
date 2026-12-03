@@ -15,9 +15,9 @@ const createLoginLinkToken = () => crypto.randomBytes(32).toString("base64url")
 const hashLoginLinkToken = (token = "") =>
   crypto.createHash("sha256").update(token.toString()).digest("hex")
 
-const buildLoginLinkUrl = (event, token) => {
+const buildLoginLinkUrl = (event, token, eventId) => {
   const url = new URL("/login-link", getLoginOrigin(event))
-  url.hash = new URLSearchParams({ token }).toString()
+  url.hash = new URLSearchParams(eventId ? { token, event: eventId } : { token }).toString()
   return url.toString()
 }
 

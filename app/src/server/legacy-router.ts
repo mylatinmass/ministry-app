@@ -1,6 +1,7 @@
+import { notifyAdminsOfAccessRequest } from "./notifications/access-requests"
 import { processNotificationDigests, queueAttendanceCall } from "./notifications/assignment-notifications"
 
-type LegacyHandler = (event: any, onMembershipAccepted?: (userId: string) => Promise<void>) => Promise<any>
+type LegacyHandler = (event: any, afterSuccess?: (userId: string) => Promise<void>) => Promise<any>
 
 type LegacyModule = {
   handler: LegacyHandler
@@ -135,7 +136,9 @@ export const runLegacyHandler = async (name: string, request: Request) => {
         await queueAttendanceCall(null, userId)
         await processNotificationDigests(userId)
       })
-    : await handler(event)
+    : ["ministry-access-request", "ministry-profiles"].includes(name)
+      ? await handler(event, notifyAdminsOfAccessRequest)
+      : await handler(event)
   const headers = new Headers(result.headers || {})
   headers.set("Cache-Control", "private, no-store, max-age=0")
 

@@ -155,6 +155,7 @@ const MinistryGlobalMembers = () => {
       setMessage(result.message)
       setAddMinistryId("")
       await loadMembers()
+      window.dispatchEvent(new Event("ministry-events-updated"))
     } catch (error) {
       setErrorMessage(error.message)
     } finally {

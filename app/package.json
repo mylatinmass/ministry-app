@@ -15,6 +15,7 @@
     "verify:database-isolation": "node --env-file-if-exists=.env.local scripts/verify-database-isolation.mjs",
     "sync:mass-schedule": "node --env-file-if-exists=.env.local scripts/sync-mass-schedule.mjs --required",
     "check:mass-schedule-sync": "node --env-file-if-exists=.env.local scripts/check-mass-schedule-sync.mjs",
+    "test:event-ai": "node --experimental-strip-types scripts/test-event-ai.mjs",
     "test:mass-schedule": "node scripts/test-mass-schedule.mjs",
     "test:household-calendar": "node scripts/test-household-calendar.mjs",
     "verify": "node scripts/verify.mjs && node scripts/verify-guides.mjs",

@@ -328,7 +328,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const canManageEvent = Boolean(details?.canManageEvent)
   const canEditEventName = canManageEvent && eventCanChange
   const canDeleteEvent = canManageEvent && displayedEvent.status !== "archived"
-  const canMessageParticipants = canManageEvent
+  const canPublishDraft = canManageEvent && displayedEvent.status === "draft"
+  const canMessageParticipants = canManageEvent && !canPublishDraft
   const canAddPublicVolunteer = canManageEvent &&
     displayedEvent.visibility !== "private" &&
     ["volunteers", "both"].includes(displayedEvent.participation_type)
@@ -1139,12 +1140,43 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     memberSlots.length > 0 || (!details && !errorMessage)
   )
 
+  const publishDraft = async () => {
+    setSavingAssignmentId("publish-draft")
+    setMessage("")
+    setErrorMessage("")
+    try {
+      const response = await fetch(getFunctionEndpoint("scheduling/events"), {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${window.sessionStorage.getItem(MINISTRY_SESSION_KEY)}`,
+        },
+        body: JSON.stringify({ action: "set_status", eventId: displayedEvent.id, status: "published" }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.message || "Unable to publish this draft.")
+      await loadDetails()
+      setMessage("Event published.")
+      window.dispatchEvent(new Event("ministry-events-updated"))
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setSavingAssignmentId("")
+    }
+  }
+
   const renderEventActions = (className = "") => {
-    if (!(details?.canManageEvent && onClone) && !canMessageParticipants && !canShareEvent) {
+    if (!(details?.canManageEvent && onClone) && !canMessageParticipants && !canShareEvent && !canPublishDraft) {
       return null
     }
     return (
       <div className={`flex flex-wrap gap-2 ${className}`}>
+        {canPublishDraft && (
+          <button type="button" onClick={publishDraft} disabled={Boolean(savingAssignmentId)}
+            className="rounded-xl bg-[#896542] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#6f4f34] disabled:opacity-50">
+            {savingAssignmentId === "publish-draft" ? "Publishing…" : "Publish draft"}
+          </button>
+        )}
         {details?.canManageEvent && onClone && (
           <button
             type="button"

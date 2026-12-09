@@ -2376,6 +2376,61 @@ const createEventFromStructure = async (
   return eventId
 }
 
+// The AI adapter supplies only validated, organizer-reviewed fields.
+export const saveAssistedEventDraft = async (
+  client: PoolClient,
+  context: any,
+  input: {
+    ministryId: string
+    title: string
+    description: string
+    location: string
+    startTime: string
+    endTime: string
+    roomIds: string[]
+    participation: string
+    positions: { name: string; audience: "members" | "public"; spots: number; type: string }[]
+  },
+) => {
+  await requireMinistryAccess(client, context.user, input.ministryId, true)
+  const start = parseDate(input.startTime, "Start time")
+  const end = parseDate(input.endTime, "End time")
+  if (start.getTime() <= Date.now() || end <= start) {
+    throw Object.assign(new Error("Choose a future start time and an end time after it"), { status: 400 })
+  }
+  const { conflicts } = await previewEventConflicts(client, context, input)
+  if (conflicts.length) {
+    throw Object.assign(new Error("The draft overlaps another event or room booking. Choose another time or room."), { status: 409 })
+  }
+  return createEventFromStructure(client, context, {
+    structure: {
+      template: { ministry_id: input.ministryId, id: null, version: null },
+      blocks: [{ ministry_id: input.ministryId, id: null }],
+      responsibilities: input.positions.map((position, index) => ({
+        ministry_id: position.audience === "public" ? null : input.ministryId,
+        id: null,
+        name: position.name,
+        responsibility_type: position.type,
+        quantity_needed: position.spots,
+        is_required: false,
+        is_public_assignment: position.audience === "public",
+        approval_required: false,
+        substitution_allowed: position.audience === "members",
+        sort_order: index,
+      })),
+    },
+    title: input.title,
+    description: input.description,
+    location: input.roomIds.length ? "Our Chapel" : input.location,
+    start,
+    end,
+    status: "draft",
+    participationType: input.participation,
+    visibility: input.participation === "members" ? "ministry" : "public",
+    roomIds: input.roomIds,
+  })
+}
+
 const loadEventList = async (
   client: PoolClient,
   context: any,

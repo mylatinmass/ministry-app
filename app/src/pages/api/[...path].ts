@@ -16,6 +16,7 @@ import {
   handleTelegramWebhook,
 } from "../../server/notifications/telegram"
 import { json } from "../../server/request"
+import { handleChatGPTCallback, handleEventAIDrafts } from "../../server/ai/event-drafts"
 import { handleEvents } from "../../server/scheduling/events"
 import { handleTemplates } from "../../server/scheduling/templates"
 import { handleAvailability } from "../../server/scheduling/availability"
@@ -67,6 +68,8 @@ const route: APIRoute = async ({ params, request }) => {
   if (path === "scheduling/templates") {
     return handleTemplates(request)
   }
+  if (path === "ai/event-drafts") return handleEventAIDrafts(request)
+  if (path === "ai/chatgpt/callback") return handleChatGPTCallback(request)
   if (path === "scheduling/events") {
     return handleEvents(request)
   }

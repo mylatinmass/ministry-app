@@ -12,6 +12,7 @@ import {
 } from "@heroicons/react/24/outline"
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
+import MinistryEventAi from "./MinistryEventAi"
 import MinistryOrdoReference from "./MinistryOrdoReference"
 import MinistryTemplates from "./MinistryTemplates"
 import useAccessibleDialog from "../../hooks/useAccessibleDialog"
@@ -348,6 +349,12 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     : ""
   const timedEnd = form.endTime || defaultEndTime
   const endDate = form.endDate || (isAllDay ? startDate : timedEnd.slice(0, 10))
+  const newEventLocation = form.venueType === "chapel"
+    ? "Our Chapel"
+    : [form.venueName, form.address1, form.address2,
+        [form.city, form.region, form.postalCode].filter(Boolean).join(" "),
+        form.country, form.venueNotes]
+        .map((value) => value.trim()).filter(Boolean).join(", ")
   const schedulingStartTime = isAllDay ? `${startDate}T00:00` : form.startTime
   const schedulingEndTime = isAllDay
     ? `${nextDate(endDate)}T00:00`
@@ -866,12 +873,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
         endTime: isNewEvent && !isAllDay && !form.endTime && !form.endDate
           ? null : new Date(schedulingEndTime).toISOString(),
         ...(isNewEvent ? {
-          location: form.venueType === "chapel"
-            ? "Our Chapel"
-            : [form.venueName, form.address1, form.address2,
-                [form.city, form.region, form.postalCode].filter(Boolean).join(" "),
-                form.country, form.venueNotes]
-                .map((value) => value.trim()).filter(Boolean).join(", "),
+          location: newEventLocation,
           roomIds: form.venueType === "chapel" ? form.roomIds : [],
           participatingMinistryIds: form.participationType === "members"
             ? selectedMinistryIds.filter((id) => id !== data.ministry.id)
@@ -1205,6 +1207,24 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                   : "Event details"}
               </h3>
             </div>
+            {isNewEvent && activeAction.id === "add-event" && (
+              <MinistryEventAi
+                key={data.ministry.id}
+                ministry={data.ministry}
+                ministries={ministryChoices}
+                defaults={{
+                  title: form.title,
+                  eventDescription: form.description,
+                  location: newEventLocation,
+                  startTime: schedulingStartTime,
+                  endTime: schedulingEndTime,
+                  roomIds: form.venueType === "chapel" ? form.roomIds : [],
+                }}
+                rooms={rooms}
+                onOpenDraft={onEventSelect}
+                onSaved={() => window.dispatchEvent(new Event("ministry-events-updated"))}
+              />
+            )}
             {(form.eventId || form.sourceEventId) && (
               <button
                 type="button"

@@ -3,14 +3,12 @@ import type { PoolClient } from "pg"
 import { getPool } from "../database"
 import { json } from "../request"
 import { getIdentityContext, requireMinistryAccess } from "../scheduling/authorization"
-import { saveAssistedEventDraft } from "../scheduling/events"
 import {
   aiError, authorizationUrl, exchangeAuthorization, generateProposal, getChatGPTConfig,
   randomSecret, refreshAuthorization, seal, unseal,
 } from "./chatgpt"
 import type { ChatGPTConfig, ChatGPTGrant } from "./chatgpt"
 import { extractEventNeeds } from "./event-proposal"
-import type { validateEventProposal } from "./event-proposal"
 
 const cookieName = "__Host-ministry-ai"
 const aiCookie = (value: string, seconds = 600) =>
@@ -20,14 +18,9 @@ const readCookie = (request: Request) => request.headers.get("cookie")?.split(";
 const grantPurpose = (userId: string) => `chatgpt-grant:${userId}`
 const isId = (id: unknown): id is string =>
   typeof id === "string" && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)
-const isDate = (time: unknown): time is string =>
-  typeof time === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(time) &&
-  !Number.isNaN(new Date(time).getTime())
 const lengthLimited = (value: unknown, max: number) => typeof value === "string" && value.length <= max ? value.trim() : ""
 
 type OAuthFlow = { userId: string; ministryId: string; state: string; verifier: string; nonce: string; expiresAt: number }
-type Proposal = ReturnType<typeof validateEventProposal> & { id: string; userId: string; ministryId: string; expiresAt: number }
-
 const inTransaction = async <T>(client: PoolClient, task: () => Promise<T>) => {
   await client.query("BEGIN")
   try {
@@ -168,63 +161,11 @@ export const handleEventAIDrafts = async (request: Request) => {
         const description = lengthLimited(body.description, 2000)
         if (!description) throw aiError("Describe the event in 2,000 characters or fewer.", 400)
         const needs = extractEventNeeds(description)
-        if (!needs.needs.length) {
-          throw aiError("Describe who should set up tables, bring food or water, clean up, or welcome guests. Other duties can be added in the event editor.", 400)
-        }
         const grant = await loadGrant(client, config, userId)
         client.release()
         clientReleased = true
         const result = await generateProposal(config, grant, needs)
-        const proposal: Proposal = {
-          ...result, id: randomUUID(), userId, ministryId, expiresAt: Date.now() + 30 * 60_000,
-        }
-        return json({
-          eventKind: needs.eventKind,
-          positions: result.positions,
-          participation: result.participation,
-          proposal: seal(config, "event-draft", proposal),
-        })
-      }
-      case "save": {
-        const proposal = unseal<Proposal>(config, "event-draft", lengthLimited(body.proposal, 8192))
-        if (!proposal || proposal.userId !== userId || proposal.ministryId !== ministryId || proposal.expiresAt <= Date.now()) {
-          throw aiError("This proposal has expired. Generate it again before saving.", 400)
-        }
-        const { startTime, endTime, roomIds, spots } = body
-        const title = lengthLimited(body.title, 250)
-        const description = lengthLimited(body.eventDescription, 5000)
-        const location = lengthLimited(body.location, 500)
-        if (!title || !isDate(startTime) || !isDate(endTime) || !Array.isArray(roomIds) || roomIds.length > 50 ||
-            !roomIds.every(isId) || !Array.isArray(spots) || spots.length !== proposal.positions.length ||
-            !spots.every((value: number) => Number.isInteger(value) && value >= 1 && value <= 100)) {
-          throw aiError("Enter an event name, valid dates and times, and 1–100 spots for each position.", 400)
-        }
-        const event = await inTransaction(client, async () => {
-          const inserted = await client.query(
-            `INSERT INTO ministry_ai_draft_saves (proposal_id, user_id) VALUES ($1, $2)
-             ON CONFLICT DO NOTHING RETURNING proposal_id`,
-            [proposal.id, userId],
-          )
-          if (!inserted.rowCount) {
-            const saved = await client.query(
-              `SELECT event.id, event.title, event.start_time, event.end_time, event.status
-               FROM ministry_ai_draft_saves draft
-               JOIN events event ON event.id = draft.event_id
-               WHERE draft.proposal_id = $1 AND draft.user_id = $2 AND event.status <> 'archived'`,
-              [proposal.id, userId],
-            )
-            if (!saved.rows[0]) throw aiError("This draft was previously saved. Generate another proposal to create a new draft.", 409)
-            return saved.rows[0]
-          }
-          const id = await saveAssistedEventDraft(client, context, {
-            title, description, location, ministryId, startTime, endTime, roomIds: [...new Set<string>(roomIds)],
-            participation: proposal.participation,
-            positions: proposal.positions.map((position, index) => ({ ...position, spots: spots[index] })),
-          })
-          await client.query("UPDATE ministry_ai_draft_saves SET event_id = $2 WHERE proposal_id = $1", [proposal.id, id])
-          return { id, title, start_time: startTime, end_time: endTime, status: "draft" }
-        })
-        return json({ event })
+        return json({ eventKind: needs.eventKind, ...result })
       }
       default:
         return json({ message: "Unknown event draft action." }, 400)

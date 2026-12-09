@@ -13,6 +13,7 @@ import {
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
 import MinistryEventAi from "./MinistryEventAi"
+import { applyEventFormProposal } from "./eventAiForm"
 import MinistryOrdoReference from "./MinistryOrdoReference"
 import MinistryTemplates from "./MinistryTemplates"
 import useAccessibleDialog from "../../hooks/useAccessibleDialog"
@@ -341,7 +342,13 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
   const selectedMinistryNames = ministryChoices
     .filter((ministry) => selectedMinistryIds.includes(ministry.id))
     .map((ministry) => ministry.name)
+  const canUseEventAI = canManageRecurrence || ["owner", "admin", "super_admin"].includes(data.ministry.accessLevel) ||
+    availableMinistries.some(ministry => ministry.id === data.ministry.id)
   const canAddAttendanceCall = form.visibility !== "private" && form.participationType !== "volunteers"
+  const canAddPublicPosition = form.participationType !== "members" && form.visibility === "public"
+  const inlinePositions = form.inlineResponsibilities.filter(position => position.isPublicAssignment
+    ? canAddPublicPosition
+    : form.participationType !== "volunteers" && (canAddAttendanceCall || position.assignmentMode === "standard"))
   const startDate = form.startTime.slice(0, 10)
   const isAllDay = isNewEvent && form.allDay
   const defaultEndTime = isNewEvent
@@ -724,11 +731,27 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     else setLocalMinistry(nextMinistry)
   }
 
+  const fillEventFromAI = (proposal, local, ministry) => {
+    if (form.visibility !== "public" && proposal.positions.some(position => position.audience === "public")) {
+      throw new Error("Choose a public event before adding public volunteer positions.")
+    }
+    if (ministry.id !== data.ministry.id && form.templateId) {
+      throw new Error("Clear the selected template before using AI for a different ministry.")
+    }
+    if (ministry.id !== data.ministry.id) {
+      if (onMinistryChange) onMinistryChange(ministry.id)
+      else setLocalMinistry(ministry)
+    }
+    const keys = proposal.positions.map(() => window.crypto.randomUUID())
+    setForm(current => applyEventFormProposal(current, proposal, local, ministry.id, keys))
+    setMessage("Event form filled. Review the details and positions before publishing.")
+  }
+
   const updateAssignmentSelection = (slotKey, userId) => {
     setAssignmentSelections((current) => ({ ...current, [slotKey]: userId }))
   }
 
-  const addInlineResponsibility = (assignmentMode = "standard") => {
+  const addInlineResponsibility = (assignmentMode = "standard", isPublicAssignment = false) => {
     const key = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     setForm((current) => ({
       ...current,
@@ -741,14 +764,15 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
               ? "Expected ministry attendance"
               : "",
           assignmentMode,
+          isPublicAssignment,
           audienceScope: "ministry",
           requiredLevelId: "",
           preferredAssigneeUserId: "",
           quantityNeeded: 1,
           responsibilityType: "position",
           relativeStartMinutes: 0,
-          substitutionAllowed: assignmentMode === "standard",
-          isRequired: assignmentMode === "standard",
+          substitutionAllowed: assignmentMode === "standard" && !isPublicAssignment,
+          isRequired: assignmentMode === "standard" && !isPublicAssignment,
         },
       ],
     }))
@@ -878,9 +902,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
           participatingMinistryIds: form.participationType === "members"
             ? selectedMinistryIds.filter((id) => id !== data.ministry.id)
             : [],
-          inlineResponsibilities: form.participationType === "volunteers" ? [] :
-            form.inlineResponsibilities
-              .filter((item) => canAddAttendanceCall || item.assignmentMode === "standard")
+          inlineResponsibilities: inlinePositions
               .map((item) => form.visibility === "ministry" && item.audienceScope === "all"
                 ? { ...item, audienceScope: "ministry" }
                 : item),
@@ -1207,22 +1229,12 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                   : "Event details"}
               </h3>
             </div>
-            {isNewEvent && activeAction.id === "add-event" && (
+            {isNewEvent && canUseEventAI && activeAction.id === "add-event" && (
               <MinistryEventAi
                 key={data.ministry.id}
                 ministry={data.ministry}
                 ministries={ministryChoices}
-                defaults={{
-                  title: form.title,
-                  eventDescription: form.description,
-                  location: newEventLocation,
-                  startTime: schedulingStartTime,
-                  endTime: schedulingEndTime,
-                  roomIds: form.venueType === "chapel" ? form.roomIds : [],
-                }}
-                rooms={rooms}
-                onOpenDraft={onEventSelect}
-                onSaved={() => window.dispatchEvent(new Event("ministry-events-updated"))}
+                onFill={fillEventFromAI}
               />
             )}
             {(form.eventId || form.sourceEventId) && (
@@ -1842,9 +1854,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
             </section>
           )}
 
-          {!form.eventId &&
-            !form.sourceEventId &&
-            form.participationType !== "volunteers" && (
+          {isNewEvent && (form.participationType !== "volunteers" || canAddPublicPosition) && (
               <section className="mt-5 rounded-xl border border-gray-100 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -1852,17 +1862,28 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                       Positions
                     </h3>
                     <p className="mt-1 text-sm text-gray-500">
-                      Add required positions only if this event needs them.
+                      Add positions or send an attendance call for this event.
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => addInlineResponsibility("standard")}
-                      className="rounded-lg border border-[#C1A387] bg-white px-3 py-2 text-sm font-semibold text-[#6f4f34]"
-                    >
-                      Add required position
-                    </button>
+                    {form.participationType !== "volunteers" && (
+                      <button
+                        type="button"
+                        onClick={() => addInlineResponsibility("standard")}
+                        className="rounded-lg border border-[#C1A387] bg-white px-3 py-2 text-sm font-semibold text-[#6f4f34]"
+                      >
+                        Add required position
+                      </button>
+                    )}
+                    {canAddPublicPosition && (
+                      <button
+                        type="button"
+                        onClick={() => addInlineResponsibility("standard", true)}
+                        className="rounded-lg border border-[#C1A387] bg-white px-3 py-2 text-sm font-semibold text-[#6f4f34]"
+                      >
+                        Add volunteer position
+                      </button>
+                    )}
                     {canAddAttendanceCall && <button
                       type="button"
                       disabled={form.inlineResponsibilities.some(
@@ -1876,7 +1897,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                   </div>
                 </div>
                 <div className="mt-4 space-y-3">
-                  {form.inlineResponsibilities.filter((item) => canAddAttendanceCall || item.assignmentMode === "standard").map((responsibility) => (
+                  {inlinePositions.map((responsibility) => (
                     <div key={responsibility.key} className="flex flex-wrap items-end gap-3 rounded-xl bg-[#f7f3ef] p-4">
                       {responsibility.assignmentMode === "all_available_members" ? (
                         <label className="min-w-0 flex-1 text-sm font-semibold text-gray-700">
@@ -1896,6 +1917,17 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                               updateInlineResponsibility(responsibility.key, "name", event.target.value)
                             } required className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 font-normal" />
                           </label>
+                          {(responsibility.aiSuggested || responsibility.isPublicAssignment) && (
+                            <label className="w-24 text-sm font-semibold text-gray-700">
+                              Spots
+                              <input type="number" min={1} max={100} required value={responsibility.quantityNeeded}
+                                onChange={(event) => updateInlineResponsibility(responsibility.key, "quantityNeeded", event.target.value)}
+                                className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 font-normal" />
+                            </label>
+                          )}
+                          {responsibility.isPublicAssignment ? (
+                            <p className="rounded-lg bg-white px-3 py-2 text-sm text-gray-700">Public volunteers</p>
+                          ) : (
                           <label className="min-w-0 flex-1 text-sm font-semibold text-gray-700">
                             Assigned member
                             <select value={responsibility.preferredAssigneeUserId} onChange={(event) =>
@@ -1908,6 +1940,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                               ))}
                             </select>
                           </label>
+                          )}
                         </>
                       )}
                       <button type="button" onClick={() => removeInlineResponsibility(responsibility.key)}

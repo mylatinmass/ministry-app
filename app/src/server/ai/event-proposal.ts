@@ -43,7 +43,7 @@ export const extractEventNeeds = (prompt: string) => {
 export const eventProposalInstructions = [
   "Organize these generic needs into an event plan. Keep all entries and return their indices in a sensible order.",
   "Ministry events can contain member-only duties and account-free public volunteer positions together.",
-  "Use members when only members participate, volunteers when only guests participate, both when both audiences participate.",
+  "Use members when there are no duties or only members participate, volunteers when only guests participate, both when both audiences participate.",
   "Each need remains separate. Return only the requested structured result.",
 ].join(" ")
 

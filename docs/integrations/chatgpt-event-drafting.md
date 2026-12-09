@@ -8,7 +8,7 @@ The Ministry app uses a server-side Sign in with ChatGPT integration so each adm
 2. Register the HTTPS callback `https://ministry.mylatinmass.com/api/ai/chatgpt/callback` for production. Use the appropriate hostname for an approved staging client.
 3. Set the client ID, secret, callback URL, authorized usage scopes, and approved model using the variables in `app/.env.example`. Store a separate random base64-encoded 32-byte encryption key in the deploy environment.
 4. Apply migration `20261209_01_add_event_ai.sql` to the isolated Ministry database and confirm the app runtime role can use the new tables.
-5. Set `MINISTRY_EVENT_AI_ENABLED=true` and redeploy. Verify sign-in, plan-backed generation, a mixed member-and-volunteer draft, and publication in staging using an eligible ChatGPT account.
+5. Set `MINISTRY_EVENT_AI_ENABLED=true` and redeploy. Verify sign-in, plan-backed generation, filling the event form with mixed member and volunteer positions, and publication in staging using an eligible ChatGPT account.
 
 ## Data and access
 
@@ -16,6 +16,6 @@ An authenticated Ministry administrator grants consent in the event form and sig
 
 The server extracts a generic event type and recognized duties, audience types, and spot counts. It sends only those values and fixed drafting instructions to the Responses endpoint. The request sets `store: false`. The prompt itself, ministry and user identities, exact date, location, title, and event description do not enter the provider request. Ministry does not log or save the raw drafting prompt.
 
-ChatGPT returns the order of the proposed duties and a participation category. The server validates the output against the original extracted duties. The model has no app tools. The admin can review the proposal, edit local event details and counts, and save the draft. The existing publication action controls when the event goes live and opens public volunteer signup.
+ChatGPT returns the order of the proposed duties and a participation category. The server validates the output against the original extracted duties. The model has no app tools. The browser applies the proposal to the regular Create Event form, along with the event name and date or time it can read from the description locally. The administrator reviews the populated form and publishes through the existing Create Event workflow. This action controls when the event goes live and opens public volunteer signup.
 
-If an account lacks plan access or the provider is unavailable, use the normal Create Event form. The same form remains available whenever event drafting is disabled.
+If an account lacks plan access or the provider is unavailable, use the normal Create Event form. When event drafting is disabled, the Use AI button explains why and the normal Create Event form remains available.

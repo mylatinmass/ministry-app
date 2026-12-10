@@ -201,18 +201,18 @@ Parent/guardian: 1. Open My Profile.
 6. Add required positions only if you need to staff specific duties. Add an Attendance Call if you want the selected audience notified when the event is published.
 7. Select Publish Event. Review any conflict warning before confirming.
 
-## Draft an event with ChatGPT
+## Draft an event with Claude
 <!-- guide: auto -->
-<!-- search: use ai ai event draft chatgpt mcp connector public volunteers setup tables -->
+<!-- search: use ai ai event draft claude free mcp connector public volunteers setup tables -->
 
-**Purpose:** Ask ChatGPT to prepare an unpublished Ministry event for admin review.
+**Purpose:** Ask Claude to prepare an unpublished Ministry event for admin review.
 
 ### How to
 
 1. A Super Admin can open a member’s profile under Members and enable Allow AI event drafting. Super Admins have access through their role.
-2. Open Events and select Use AI. If you’re creating an event, Use AI is beside Event details. Ministry opens ChatGPT with instructions for the Ministry Event Drafting connector.
-3. If the connector is new to your ChatGPT workspace, add it from Plugins or use the version your workspace admin published. Approve the connection, sign in to Ministry, and choose which ministry to draft for.
-4. Describe your event in ChatGPT. For example, ask for four ministry members to set up tables and for public volunteers to bring food and water.
+2. Open Events, select Create Event, then select Use AI beside Event details. Ministry opens Claude with instructions for the Ministry Event Drafting connector. If the instructions are missing, paste them from your clipboard.
+3. If it is your first time, open Customize, Connectors, Add, Custom, and Web in Claude. Select OAuth with Automatic registration, then sign in to Ministry and choose the ministry. Claude Free allows one custom connector.
+4. Describe your event in Claude. For example, ask for four ministry members to set up tables and for public volunteers to bring food and water.
 5. Open the draft link in Ministry. An admin of the selected ministry reviews the event details and positions, enters anything missing, and selects Publish Event. If you are not an admin, share the review link with an admin of the selected ministry.
 
 ## Set the dates, times, All Day, and RSVP deadline

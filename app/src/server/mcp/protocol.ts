@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 
+export const claudeRedirect = "https://claude.ai/api/mcp/auth_callback"
 export const draftScope = "events:draft"
 export const resourcePath = "/api/mcp"
 export const resourceMetadataPath = "/.well-known/oauth-protected-resource/api/mcp"
@@ -38,6 +39,11 @@ export const readClient = (value: unknown, key: string): RegisteredClient | null
   } catch {
     return null
   }
+}
+
+export const readClaudeClient = (value: unknown, key: string) => {
+  const client = readClient(value, key)
+  return client?.redirects.length === 1 && client.redirects[0] === claudeRedirect ? client : null
 }
 
 const cleanText = (value: unknown, limit: number) =>

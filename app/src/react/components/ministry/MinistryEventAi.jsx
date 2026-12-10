@@ -25,22 +25,22 @@ export const useMinistryMcp = () => {
   return access
 }
 
-export const makeEventChatLink = (endpoint) => {
-  const prompt = [
+const eventDraftPrompt = (endpoint) => [
     "Help me plan an event using the Ministry Event Drafting MCP connector.",
     `Ministry's public MCP endpoint is ${endpoint}.`,
-    "If the connector is not available in this chat, help me add it in ChatGPT Plugins as a custom MCP server using this URL and OAuth. Ask me to complete the connector setup and sign in to Ministry if needed. Do not claim it is connected until the tools are available.",
+    "If the connector is not available in this chat, guide me to Customize → Connectors → Add → Custom → Web. Use this URL and select OAuth with Automatic registration (DCR). Ask me to add and enable the connector, then sign in to Ministry if needed. Confirm the Ministry tools are available before drafting.",
     "Once connected, read the event drafting guide. Ask what I want to achieve and clarify any consequential missing details. Only use event information I choose to share, and avoid asking for member names, contact details, or credentials.",
     "Prepare an unpublished event draft using the Ministry tool and give me its review link. A Ministry admin will review and publish it in Ministry.",
   ].join("\n\n")
-  return "https://chatgpt.com/?q=" + encodeURIComponent(prompt)
-}
 
 const MinistryEventAi = () => {
   const access = useMinistryMcp()
   if (!access?.allowed) return null
+  const prompt = eventDraftPrompt(access.endpoint)
   return (
-    <a href={makeEventChatLink(access.endpoint)} target="_blank" rel="noopener noreferrer"
+    <a href={"https://claude.ai/new?q=" + encodeURIComponent(prompt)} target="_blank" rel="noopener noreferrer"
+      aria-label="Use AI with Claude" title="Open Claude with event drafting instructions"
+      onClick={() => { navigator.clipboard?.writeText(prompt).catch(() => {}) }}
       className="self-end rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-[#6f4f34] hover:bg-[#fbf8f4]">
       Use AI
     </a>

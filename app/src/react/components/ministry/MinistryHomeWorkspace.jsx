@@ -30,7 +30,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
-import MinistryEventAi, { ministryMcpRequest } from "./MinistryEventAi"
+import { ministryMcpRequest } from "./MinistryEventAi"
 import MinistryAvailability from "./MinistryAvailability"
 import MinistryEventAgenda from "./MinistryEventAgenda"
 import MinistryEventDetails from "./MinistryEventDetails"
@@ -1424,7 +1424,6 @@ const MinistryHomeWorkspace = ({ data }) => {
           label="Event actions"
           actions={eventActions}
         />
-        <div className="flex justify-end"><MinistryEventAi /></div>
         {mcpDraftError && <p role="alert" className="text-sm text-red-700">{mcpDraftError}</p>}
         {mcpDraft && !mcpDraft.canManage && (
           <section className="rounded-xl border border-gray-200 p-4">

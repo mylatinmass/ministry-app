@@ -5,7 +5,7 @@ import { getBearerToken, json } from "../request"
 import { getIdentityContext, getMinistryAccess, writeSchedulingAudit } from "../scheduling/authorization"
 import eventGuide from "../ai/event-drafting.md?raw"
 import {
-  draftScope, eventDraftSchema, hashToken, isUUID, normalizeEventDraft, readClient,
+  claudeRedirect, draftScope, eventDraftSchema, hashToken, isUUID, normalizeEventDraft, readClaudeClient,
   registeredClientTTL, resourceMetadataPath, resourcePath, signClient, validRedirect, validVerifier,
 } from "./protocol"
 
@@ -111,17 +111,18 @@ export const registerMcpClient = async (request: Request, config: Config) => {
   if (request.method !== "POST") return oauthError("invalid_request", 405)
   const body = await parseJSON(request)
   const redirects = body?.redirect_uris
-  if (!Array.isArray(redirects) || !redirects.length || redirects.length > 4 ||
-      !redirects.every(validRedirect)) return oauthError("invalid_redirect_uri")
+  if (!Array.isArray(redirects) || redirects.length !== 1 || redirects[0] !== claudeRedirect) {
+    return json({ error: "invalid_redirect_uri", error_description: "Ministry Event Drafting is available through the Claude connector." }, 400)
+  }
   if (body.token_endpoint_auth_method != null && body.token_endpoint_auth_method !== "none") {
     return oauthError("invalid_client_metadata")
   }
   const name = typeof body.client_name === "string" ? body.client_name.trim().slice(0, 100) : ""
   const clientId = signClient({
-    id: randomUUID(), name: name || "AI client", redirects, expiresAt: Date.now() + registeredClientTTL,
+    id: randomUUID(), name: name || "Claude", redirects, expiresAt: Date.now() + registeredClientTTL,
   }, config.key)
   return json({
-    client_id: clientId, client_name: name || "AI client", redirect_uris: redirects,
+    client_id: clientId, client_name: name || "Claude", redirect_uris: redirects,
     token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"], scope: draftScope,
   }, 201)
@@ -131,7 +132,7 @@ const consentRequest = (params: unknown, config: Config) => {
   if (typeof params !== "string" || params.length > 13_000) throw httpError("Invalid authorization request", 400)
   const query = new URLSearchParams(params)
   const clientId = query.get("client_id") || ""
-  const registered = readClient(clientId, config.key)
+  const registered = readClaudeClient(clientId, config.key)
   const redirect = query.get("redirect_uri") || ""
   const resource = query.get("resource")
   const state = query.get("state")
@@ -151,7 +152,7 @@ const exchange = async (request: Request, config: Config) => {
   const body = new URLSearchParams(await parseBody(request))
   const clientId = body.get("client_id") || ""
   const resource = body.get("resource")
-  if (!readClient(clientId, config.key)) return oauthError("invalid_client", 401)
+  if (!readClaudeClient(clientId, config.key)) return oauthError("invalid_client", 401)
   if (resource && resource !== config.resource) return oauthError("invalid_target")
   if (body.has("scope") && body.get("scope") !== draftScope) return oauthError("invalid_scope")
   const grant = body.get("grant_type")
@@ -226,11 +227,11 @@ const runMcp = async (request: Request, config: Config) => {
   if (!bearer) return challenge(401, "invalid_token")
   return withClient(async client => {
     const result = await client.query(
-      "SELECT user_id,ministry_id FROM ministry_mcp_tokens WHERE token_hash=$1 AND expires_at>now()",
+      "SELECT user_id,ministry_id,client_id FROM ministry_mcp_tokens WHERE token_hash=$1 AND expires_at>now()",
       [digest(config, bearer)],
     )
     const token = result.rows[0]
-    if (!token) return challenge(401, "invalid_token")
+    if (!token || !readClaudeClient(token.client_id, config.key)) return challenge(401, "invalid_token")
     const user = await allowed(client, token.user_id)
     if (!user || !(await ministryAccess(client, user, token.ministry_id)).canView) return challenge(403, "insufficient_scope")
     if (rpc.params?.name === "get_event_drafting_guide") return response({ content: [{ type: "text", text: eventGuide }] })

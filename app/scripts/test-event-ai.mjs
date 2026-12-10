@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import {
-  eventDraftSchema, hashToken, normalizeEventDraft, readClient, signClient, validRedirect, validVerifier,
+  claudeRedirect, eventDraftSchema, hashToken, normalizeEventDraft, readClient, readClaudeClient, signClient, validRedirect, validVerifier,
 } from "../src/server/mcp/protocol.ts"
 import { applyMcpEventDraft } from "../src/react/components/ministry/eventAiForm.js"
 
@@ -29,6 +29,11 @@ const clientId = signClient(client, "secret")
 assert.deepEqual(readClient(clientId, "secret"), client)
 assert.equal(readClient(clientId, "other"), null)
 assert.equal(readClient(signClient({ ...client, expiresAt: 0 }, "secret"), "secret"), null)
+const claude = { ...client, name: "Claude", redirects: [claudeRedirect] }
+assert.deepEqual(readClaudeClient(signClient(claude, "secret"), "secret"), claude)
+assert.equal(readClaudeClient(clientId, "secret"), null)
+assert.equal(readClaudeClient(signClient({ ...claude, redirects: [claudeRedirect, client.redirects[0]] }, "secret"), "secret"), null)
+assert.equal(readClaudeClient(signClient({ ...claude, redirects: ["https://claude.ai.example.test/api/mcp/auth_callback"] }, "secret"), "secret"), null)
 assert.equal(validRedirect("https://example.test/callback"), true)
 assert.equal(validRedirect("https://example.test/callback#bad"), false)
 assert.equal(validRedirect("https://user:password@example.test/callback"), false)

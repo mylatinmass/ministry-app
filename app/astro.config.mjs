@@ -7,7 +7,7 @@ export default defineConfig({
   base: "/",
   publicDir: "./public/ministry",
   output: "server",
-  // The middleware applies Astro's origin check with a single OAuth token endpoint exception.
+  // The middleware applies Astro's origin check with narrowly scoped exceptions for authenticated service requests.
   security: { checkOrigin: false },
   adapter: vercel({
     webAnalytics: { enabled: false },

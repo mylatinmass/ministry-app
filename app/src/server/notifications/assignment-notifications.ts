@@ -1346,7 +1346,6 @@ export const queueAttendanceCall = async (
       metadata: {
         notificationCategory: "schedule_changes",
         notificationUrl: `/?event=${row.event_id}`,
-        attendanceClosesAt: row.confirmation_deadline_at || row.start_time,
         privacySafeMessage: conciseMessage,
         conciseMessage,
       },
@@ -1959,8 +1958,12 @@ export const processNotificationDigests = async (attendanceRecipientUserId: stri
         recipient.notification_announcements_enabled,
         recipient.notification_volunteer_opportunities_enabled,
         recipient.sms_transactional_consent_at,
+        attendance_event.status AS attendance_event_status,
+        LEAST(attendance_event.start_time, attendance_event.confirmation_deadline_at) AS attendance_closes_at,
         telegram.chat_id
       FROM ministry_alerts alert
+      LEFT JOIN events attendance_event
+        ON alert.kind = 'attendance_call_published' AND attendance_event.id = alert.event_id
       JOIN ministry_accounts subject ON subject.id = alert.subject_user_id
       JOIN ministry_accounts intended_recipient
         ON intended_recipient.id = alert.recipient_user_id
@@ -2056,8 +2059,9 @@ export const processNotificationDigests = async (attendanceRecipientUserId: stri
       if (alert.kind === RSVP_DEADLINE_REMINDER && !pendingRsvps.has(alert.dedupe_key)) return false
       if (
         alert.kind === "attendance_call_published" &&
-        alert.metadata?.attendanceClosesAt &&
-        new Date(alert.metadata.attendanceClosesAt).getTime() <= Date.now()
+        (alert.attendance_event_status !== "published" ||
+          !alert.attendance_closes_at ||
+          new Date(alert.attendance_closes_at).getTime() <= Date.now())
       ) return false
       if (
         alert.kind === "day_before_schedule_reminder" &&

@@ -6,7 +6,7 @@ import { getIdentityContext, getMinistryAccess, writeSchedulingAudit } from "../
 import eventGuide from "../ai/event-drafting.md?raw"
 import {
   claudeRedirect, draftScope, eventDraftSchema, hashToken, isUUID, normalizeEventDraft, readClaudeClient,
-  registeredClientTTL, resourceMetadataPath, resourcePath, signClient, validRedirect, validVerifier,
+  registeredClientTTL, resourceMetadataPath, resourcePath, signClient, tokenPath, validRedirect, validVerifier,
 } from "./protocol"
 
 const isSuperAdmin = (role: string) => role === "super_admin"
@@ -121,7 +121,7 @@ export const mcpMetadata = (kind: "resource" | "issuer") => {
     : json({
       issuer: origin,
       authorization_endpoint: origin + "/mcp/authorize",
-      token_endpoint: origin + "/api/mcp/oauth/token",
+      token_endpoint: origin + tokenPath,
       registration_endpoint: origin + "/api/mcp/oauth/register",
       response_types_supported: ["code"],
       grant_types_supported: ["authorization_code", "refresh_token"],

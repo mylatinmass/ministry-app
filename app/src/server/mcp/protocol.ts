@@ -3,6 +3,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 export const claudeRedirect = "https://claude.ai/api/mcp/auth_callback"
 export const draftScope = "events:draft"
 export const resourcePath = "/api/mcp"
+export const tokenPath = resourcePath + "/oauth/token"
 export const resourceMetadataPath = "/.well-known/oauth-protected-resource/api/mcp"
 export const registeredClientTTL = 365 * 24 * 60 * 60 * 1000
 export const hashToken = (value: string) => createHash("sha256").update(value).digest("base64url")

@@ -25,7 +25,10 @@ const MinistryMcpConsent = () => {
     setBusy(true)
     setError("")
     try {
-      const result = await ministryMcpRequest("consent", { method: "POST", body: JSON.stringify({ query, ministryId, approve }) })
+      const result = await ministryMcpRequest("consent", {
+        method: "POST",
+        body: JSON.stringify({ query, ministryId: context.allManaged ? null : ministryId, approve }),
+      })
       window.location.assign(result.redirect)
     } catch (failure) {
       setError(failure.message)
@@ -41,17 +44,22 @@ const MinistryMcpConsent = () => {
       {!context && !error && <p className="mt-4 text-sm" role="status">Checking this connection…</p>}
       {context && <>
         <p className="mt-4 text-gray-700">
-          {context.clientName} ({context.callbackHost}) can read the event drafting guide and submit unpublished drafts for the ministry you select. A Ministry admin reviews and publishes them.
+          {context.clientName} ({context.callbackHost}) can read the event drafting guide and submit unpublished drafts {context.allManaged ? "for all ministries you administer" : "for the ministry you select"}. A Ministry admin reviews and publishes them.
         </p>
-        <label className="mt-5 block text-sm font-semibold text-gray-800">
+        {context.allManaged ? <div className="mt-5 text-sm text-gray-800">
+          <h2 className="font-semibold">Ministries you currently administer</h2>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {context.ministries.map(ministry => <li key={ministry.id}>{ministry.name}</li>)}
+          </ul>
+        </div> : <label className="mt-5 block text-sm font-semibold text-gray-800">
           Ministry
           <select value={ministryId} onChange={event => setMinistryId(event.target.value)} className="mt-1 block w-full rounded-lg border border-gray-200 bg-white p-2">
             <option value="">Choose a ministry</option>
             {context.ministries.map(ministry => <option value={ministry.id} key={ministry.id}>{ministry.name}</option>)}
           </select>
-        </label>
+        </label>}
         <div className="mt-5 flex gap-3">
-          <button type="button" disabled={busy || !ministryId} onClick={() => decide(true)}
+          <button type="button" disabled={busy || (!context.allManaged && !ministryId)} onClick={() => decide(true)}
             className="rounded-lg bg-[#896542] px-4 py-2 font-semibold text-white disabled:opacity-50">Authorize event drafting</button>
           <button type="button" disabled={busy} onClick={() => decide(false)}
             className="rounded-lg border border-gray-200 px-4 py-2">Cancel</button>

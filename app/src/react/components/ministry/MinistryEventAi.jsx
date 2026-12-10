@@ -39,8 +39,8 @@ const MinistryEventAi = () => {
     <a href={"https://claude.ai/new?q=" + encodeURIComponent(prompt)} target="_blank" rel="noopener noreferrer"
       aria-label="Use AI with Claude" title="Open Claude with event drafting instructions"
       onClick={() => { navigator.clipboard?.writeText(prompt).catch(() => {}) }}
-      className="self-end rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-[#6f4f34] hover:bg-[#fbf8f4]">
-      Use AI
+      className="self-end rounded-lg border-2 border-transparent bg-[linear-gradient(white,white),linear-gradient(105deg,#7c3aed,#f97316)] [background-clip:padding-box,border-box] [background-origin:padding-box,border-box] px-4 py-2 text-sm font-semibold hover:bg-[linear-gradient(#fff7ed,#fff7ed),linear-gradient(105deg,#7c3aed,#f97316)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700 forced-colors:border-[ButtonText]">
+      <span className="bg-[linear-gradient(105deg,#6d28d9,#c2410c)] bg-clip-text text-transparent forced-colors:bg-none forced-colors:text-[ButtonText]">Use AI</span>
     </a>
   )
 }

@@ -12,6 +12,10 @@ import {
 const isSuperAdmin = (role: string) => role === "super_admin"
 const opaqueToken = () => randomBytes(32).toString("base64url")
 const oauthError = (error: string, status = 400) => json({ error }, status)
+const tokenError = (error: string, reason: string, status = 400) => {
+  console.warn("Ministry MCP OAuth token exchange rejected", { error, reason })
+  return oauthError(error, status)
+}
 const httpError = (message: string, status: number) => Object.assign(new Error(message), { status })
 const maxPayload = 30_000
 
@@ -87,6 +91,27 @@ const ministryAccess = async (client: PoolClient, user: Record<string, any>, min
   return { name: result.rows[0]?.name, canView: Boolean(access?.canView), canManage: Boolean(access?.canManage) }
 }
 
+type DraftMinistry = { id: string; name: string }
+const eligibleMinistries = async (client: PoolClient, user: Record<string, any>, managedOnly: boolean) => {
+  const managesAll = ["owner", "super_admin"].includes(user.global_role)
+  const result = await client.query<DraftMinistry>(
+    `SELECT m.id, m.name FROM ministries m WHERE m.status = 'active' AND ($2 OR EXISTS (
+      SELECT 1 FROM ministry_members mm
+      WHERE mm.ministry_id = m.id AND mm.user_id = $1 AND mm.status = 'active'
+      AND (NOT $3 OR mm.level IN ('owner', 'admin'))
+    )) ORDER BY m.name, m.id`,
+    [user.id, managesAll, managedOnly],
+  )
+  return result.rows
+}
+
+// A null grant follows the account's current management permissions. Older grants stay ministry-specific.
+const grantedMinistries = async (client: PoolClient, user: Record<string, any>, ministryId: string | null) => {
+  if (ministryId === null) return eligibleMinistries(client, user, true)
+  const access = await ministryAccess(client, user, ministryId)
+  return access.canView ? [{ id: ministryId, name: access.name as string }] : []
+}
+
 export const mcpMetadata = (kind: "resource" | "issuer") => {
   const config = mcpConfig()
   if (!config) return json({ message: "Ministry MCP is unavailable" }, 404)
@@ -146,31 +171,34 @@ const consentRequest = (params: unknown, config: Config) => {
 
 const exchange = async (request: Request, config: Config) => {
   if (request.method !== "POST") return oauthError("invalid_request", 405)
-  if (!request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded")) {
-    return oauthError("invalid_request")
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/x-www-form-urlencoded") {
+    return tokenError("invalid_request", "content_type")
   }
   const body = new URLSearchParams(await parseBody(request))
   const clientId = body.get("client_id") || ""
   const resource = body.get("resource")
-  if (!readClaudeClient(clientId, config.key)) return oauthError("invalid_client", 401)
-  if (resource && resource !== config.resource) return oauthError("invalid_target")
-  if (body.has("scope") && body.get("scope") !== draftScope) return oauthError("invalid_scope")
+  if (!readClaudeClient(clientId, config.key)) return tokenError("invalid_client", "client_registration", 401)
+  if (resource && resource !== config.resource) return tokenError("invalid_target", "resource")
+  const scope = body.get("scope")
+  if (scope && scope !== draftScope) return tokenError("invalid_scope", "scope")
   const grant = body.get("grant_type")
-  if (grant !== "authorization_code" && grant !== "refresh_token") return oauthError("unsupported_grant_type")
+  if (grant !== "authorization_code" && grant !== "refresh_token") return tokenError("unsupported_grant_type", "grant_type")
   return withClient(client => transaction(client, async () => {
     const verifier = body.get("code_verifier")
     const code = body.get("code")
     const refresh = body.get("refresh_token")
     let result
     if (grant === "authorization_code") {
-      if (!validVerifier(verifier) || !code) return oauthError("invalid_grant")
+      if (!validVerifier(verifier) || !code) return tokenError("invalid_grant", "missing_code_or_verifier")
+      const redirect = body.get("redirect_uri")
+      if (redirect !== claudeRedirect) return tokenError("invalid_grant", "redirect_uri")
       result = await client.query(
         `DELETE FROM ministry_mcp_codes WHERE code_hash=$1 AND client_id=$2 AND redirect_uri=$3
          AND challenge=$4 AND expires_at>now() RETURNING user_id, ministry_id`,
-        [digest(config, code), clientId, body.get("redirect_uri"), hashToken(verifier)],
+        [digest(config, code), clientId, redirect, hashToken(verifier)],
       )
     } else {
-      if (!refresh) return oauthError("invalid_grant")
+      if (!refresh) return tokenError("invalid_grant", "missing_refresh_token")
       result = await client.query(
         `DELETE FROM ministry_mcp_tokens WHERE refresh_hash=$1 AND client_id=$2
          AND refresh_expires_at>now() RETURNING user_id, ministry_id`,
@@ -178,8 +206,9 @@ const exchange = async (request: Request, config: Config) => {
       )
     }
     const record = result.rows[0]
-    const user = record && await allowed(client, record.user_id)
-    if (!user || !(await ministryAccess(client, user, record.ministry_id)).canView) return oauthError("invalid_grant")
+    if (!record) return tokenError("invalid_grant", "grant_lookup")
+    const user = await allowed(client, record.user_id)
+    if (!user || !(await grantedMinistries(client, user, record.ministry_id)).length) return tokenError("invalid_grant", "access")
     const token = opaqueToken()
     const refreshToken = opaqueToken()
     await client.query(
@@ -195,7 +224,19 @@ const exchange = async (request: Request, config: Config) => {
 const versions = ["2025-11-25", "2025-06-18", "2025-03-26"]
 const tools = [
   { name: "get_event_drafting_guide", description: "Read the Ministry event form guide and limits before proposing an event.", inputSchema: { type: "object", additionalProperties: false }, annotations: { readOnlyHint: true } },
-  { name: "prepare_event_draft", description: "Save an unpublished event proposal and return a Ministry review link. Use only event details supplied by the user. Publishing requires a Ministry admin.", inputSchema: eventDraftSchema, annotations: { destructiveHint: false, openWorldHint: false } },
+  { name: "list_event_ministries", description: "List the ministries this connection may draft events for. If several are available, ask which ministry should own the draft when the user has not specified one.", inputSchema: { type: "object", additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
+  {
+    name: "prepare_event_draft",
+    description: "Save an unpublished event proposal and return a Ministry review link. Use only event details supplied by the user. Publishing requires a Ministry admin.",
+    inputSchema: {
+      ...eventDraftSchema,
+      properties: {
+        ...eventDraftSchema.properties,
+        ministryId: { type: "string", description: "Ministry ID from list_event_ministries. Required when more than one ministry is available." },
+      },
+    },
+    annotations: { destructiveHint: false, openWorldHint: false },
+  },
 ].map(tool => {
   const securitySchemes = [{ type: "oauth2", scopes: [draftScope] }]
   return { ...tool, securitySchemes, _meta: { securitySchemes } }
@@ -233,14 +274,26 @@ const runMcp = async (request: Request, config: Config) => {
     const token = result.rows[0]
     if (!token || !readClaudeClient(token.client_id, config.key)) return challenge(401, "invalid_token")
     const user = await allowed(client, token.user_id)
-    if (!user || !(await ministryAccess(client, user, token.ministry_id)).canView) return challenge(403, "insufficient_scope")
+    const ministries = user ? await grantedMinistries(client, user, token.ministry_id) : []
+    if (!ministries.length) return challenge(403, "insufficient_scope")
     if (rpc.params?.name === "get_event_drafting_guide") return response({ content: [{ type: "text", text: eventGuide }] })
+    if (rpc.params?.name === "list_event_ministries") {
+      return response({ content: [{ type: "text", text: JSON.stringify(ministries) }] })
+    }
     if (rpc.params?.name !== "prepare_event_draft") return error(-32602, "Unknown tool")
-    const form = normalizeEventDraft(rpc.params.arguments)
-    if (!form) return response({ isError: true, content: [{ type: "text", text: "Check the title, dates, positions, and spot counts. Only fields in the tool schema are allowed." }] })
+    const toolError = (text: string) => response({ isError: true, content: [{ type: "text", text }] })
+    const args = rpc.params.arguments
+    if (!args || typeof args !== "object" || Array.isArray(args)) return toolError("Provide an event draft object.")
+    const { ministryId, ...fields } = args
+    const ministry = ministryId === undefined && ministries.length === 1
+      ? ministries[0]
+      : ministries.find(item => item.id === ministryId)
+    if (!ministry) return toolError("Choose a ministry using list_event_ministries. Ask the user if the ministry is unclear.")
+    const form = normalizeEventDraft(fields)
+    if (!form) return toolError("Check the title, dates, positions, and spot counts. Only fields in the tool schema are allowed.")
     const draft = await client.query(
       "INSERT INTO ministry_mcp_event_drafts (user_id,ministry_id,form) VALUES ($1,$2,$3::JSONB) RETURNING id",
-      [token.user_id,token.ministry_id,JSON.stringify(form)],
+      [token.user_id,ministry.id,JSON.stringify(form)],
     )
     const reviewUrl = config.origin + "/?section=events&aiDraft=" + draft.rows[0].id
     return response({ content: [{ type: "text", text: `Event draft prepared. Open ${reviewUrl} in Ministry for admin review and publication.` }] })
@@ -291,12 +344,10 @@ const manage = async (route: string, request: Request, config: Config) => withCl
   const body = method === "POST" ? await parseJSON(request) : null
   const consent = consentRequest(body?.query || query.get("query"), config)
   if (method === "GET") {
-    const ministries = await client.query(
-      `SELECT m.id,m.name FROM ministries m WHERE m.status='active' AND ($2 OR EXISTS (
-       SELECT 1 FROM ministry_members mm WHERE mm.ministry_id=m.id AND mm.user_id=$1 AND mm.status='active'))
-       ORDER BY m.name`, [userId, isSuperAdmin(user.global_role)],
-    )
-    return json({ clientName: consent.registered.name, callbackHost: new URL(consent.redirect).host, ministries: ministries.rows })
+    const managed = await eligibleMinistries(client, user, true)
+    const allManaged = managed.length > 0
+    const ministries = allManaged ? managed : await eligibleMinistries(client, user, false)
+    return json({ clientName: consent.registered.name, callbackHost: new URL(consent.redirect).host, allManaged, ministries })
   }
   const redirect = new URL(consent.redirect)
   redirect.searchParams.set("state", consent.state)
@@ -304,7 +355,8 @@ const manage = async (route: string, request: Request, config: Config) => withCl
   if (body.approve === false) {
     redirect.searchParams.set("error", "access_denied")
   } else {
-    if (body.approve !== true || !isUUID(body.ministryId) || !(await ministryAccess(client, user, body.ministryId)).canView) {
+    if (body.approve !== true || (body.ministryId !== null && !isUUID(body.ministryId)) ||
+        !(await grantedMinistries(client, user, body.ministryId)).length) {
       throw httpError("Choose a ministry you have access to", 403)
     }
     const code = opaqueToken()
@@ -328,6 +380,7 @@ export const handleMinistryMcp = async (request: Request, route = "") => {
     return await manage(route, request, config)
   } catch (error) {
     const status = Number((error as { status?: number } | null)?.status) || 500
+    if (route === "oauth/token") return tokenError(status === 500 ? "server_error" : "invalid_request", "exception", status)
     return json({ message: status === 500 ? "Ministry could not complete the request" : (error as Error).message }, status)
   }
 }

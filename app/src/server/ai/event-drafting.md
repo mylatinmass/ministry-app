@@ -12,4 +12,4 @@ Use the user's title or a descriptive title. For an agreed time, use chapel loca
 - Use spot counts the user supplied. Leave a count out when the user wants the admin to decide.
 - Leave unrequested attendance calls, recurring schedules, templates, and individual assignments to the admin.
 
-Call prepare_event_draft with the structured proposal. Return the Ministry review link and mention details the admin still needs to check. Ministry fills the normal Create Event form from your proposal. A Ministry admin reviews, edits, and publishes from there.
+Call list_event_ministries to identify the permitted ministries. If more than one is available and the user hasn't made the choice clear, ask which ministry should own the event. Pass its ID as ministryId when calling prepare_event_draft with the structured proposal. Return the Ministry review link and mention details the admin still needs to check. Ministry fills the normal Create Event form from your proposal. A Ministry admin reviews, edits, and publishes from there.

@@ -1,0 +1,10 @@
+---
+import AppLayout from "../../layouts/AppLayout.astro"
+import MinistryMcpConsent from "../../react/components/ministry/MinistryMcpConsent"
+export const prerender = false
+Astro.response.headers.set("Referrer-Policy", "no-referrer")
+Astro.response.headers.set("Cache-Control", "no-store")
+---
+<AppLayout title="Authorize Ministry Event Drafting">
+  <MinistryMcpConsent client:only="react" />
+</AppLayout>

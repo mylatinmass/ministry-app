@@ -9,6 +9,7 @@ import {
 } from "@heroicons/react/24/outline"
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
+import { MinistryMcpApproval } from "./MinistryEventAi"
 import MinistryPendingInvitations from "./MinistryPendingInvitations"
 import MinistrySectionActions from "./MinistrySectionActions"
 
@@ -485,6 +486,7 @@ const MinistryGlobalMembers = () => {
               </select>
             </label>
           )}
+          <MinistryMcpApproval key={selectedMember.id} userId={selectedMember.id} />
         </section>}
 
         {data.canManageAll && selectedMember.globalRole !== "owner" && !isCurrentUser && (

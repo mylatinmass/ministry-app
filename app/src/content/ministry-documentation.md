@@ -201,21 +201,19 @@ Parent/guardian: 1. Open My Profile.
 6. Add required positions only if you need to staff specific duties. Add an Attendance Call if you want the selected audience notified when the event is published.
 7. Select Publish Event. Review any conflict warning before confirming.
 
-## Fill the event form with ChatGPT
+## Draft an event with ChatGPT
 <!-- guide: auto -->
-<!-- search: use ai ai event draft chatgpt connect openai public volunteers setup tables food water -->
+<!-- search: use ai ai event draft chatgpt mcp connector public volunteers setup tables -->
 
-**Purpose:** Fill the regular Create Event form from a description, including positions for ministry members, public volunteers, or both.
+**Purpose:** Ask ChatGPT to prepare an unpublished Ministry event for admin review.
 
 ### How to
 
-**Admin only**
-1. Open Events and select Create Event. Find Use AI on the Event details row, below the Ordo section. If ChatGPT drafting is unavailable, the button tells you why.
-2. On first use, select Connect ChatGPT. Sign in and authorize access on OpenAI’s page. Return to Ministry and select Check connection.
-3. Choose the ministry if you administer more than one. Describe the event, including the date and time if you know them. For example, ask for four ministry members to set up tables and for public volunteers to bring food and water.
-4. Select Fill event form. Ministry fills in the details it recognizes and adds the suggested positions. Your description and identifying event details stay in Ministry.
-5. Review the regular form, fill in any missing spot counts, and select Publish Event when you’re ready.
-6. To remove the saved connection, open Use AI and select Disconnect ChatGPT.
+1. A Super Admin can open a member’s profile under Members and enable Allow AI event drafting. Super Admins have access through their role.
+2. Open Events and select Use AI. If you’re creating an event, Use AI is beside Event details. Ministry opens ChatGPT with instructions for the Ministry Event Drafting connector.
+3. If the connector is new to your ChatGPT workspace, add it from Plugins or use the version your workspace admin published. Approve the connection, sign in to Ministry, and choose which ministry to draft for.
+4. Describe your event in ChatGPT. For example, ask for four ministry members to set up tables and for public volunteers to bring food and water.
+5. Open the draft link in Ministry. An admin of the selected ministry reviews the event details and positions, enters anything missing, and selects Publish Event. If you are not an admin, share the review link with an admin of the selected ministry.
 
 ## Set the dates, times, All Day, and RSVP deadline
 <!-- guide: auto -->

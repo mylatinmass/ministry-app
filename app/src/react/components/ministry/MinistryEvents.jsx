@@ -13,7 +13,7 @@ import {
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
 import MinistryEventAi from "./MinistryEventAi"
-import { applyEventFormProposal } from "./eventAiForm"
+import { applyMcpEventDraft } from "./eventAiForm"
 import MinistryOrdoReference from "./MinistryOrdoReference"
 import MinistryTemplates from "./MinistryTemplates"
 import useAccessibleDialog from "../../hooks/useAccessibleDialog"
@@ -316,7 +316,12 @@ const previewRepeatingDates = (form) => {
   })
 }
 
-const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, ministries, onMinistryChange }) => {
+const eventFormForAction = (action) => {
+  const form = initialForm(action?.date)
+  return action?.mcpDraft ? applyMcpEventDraft(form, action.mcpDraft) : form
+}
+
+const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, ministries, onMinistryChange, onMcpDraftPublished }) => {
   const [localMinistry, setLocalMinistry] = React.useState(null)
   React.useEffect(() => setLocalMinistry(null), [workspaceData.ministry.id])
   const data = localMinistry && !onMinistryChange
@@ -333,7 +338,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
   const [events, setEvents] = React.useState([])
   const [rooms, setRooms] = React.useState([])
   const [form, setForm] = React.useState(() =>
-    activeAction?.event ? cloneFormForEvent(activeAction.event) : initialForm(activeAction?.date),
+    activeAction?.event ? cloneFormForEvent(activeAction.event) : eventFormForAction(activeAction),
   )
   const isNewEvent = !form.eventId && !form.sourceEventId
   const selectedMinistryIds = form.allMembersSelected
@@ -342,8 +347,6 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
   const selectedMinistryNames = ministryChoices
     .filter((ministry) => selectedMinistryIds.includes(ministry.id))
     .map((ministry) => ministry.name)
-  const canUseEventAI = canManageRecurrence || ["owner", "admin", "super_admin"].includes(data.ministry.accessLevel) ||
-    availableMinistries.some(ministry => ministry.id === data.ministry.id)
   const canAddAttendanceCall = form.visibility !== "private" && form.participationType !== "volunteers"
   const canAddPublicPosition = form.participationType !== "members" && form.visibility === "public"
   const inlinePositions = form.inlineResponsibilities.filter(position => position.isPublicAssignment
@@ -467,11 +470,11 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     setForm(
       activeAction?.event
         ? cloneFormForEvent(activeAction.event)
-        : initialForm(activeAction.date),
+        : eventFormForAction(activeAction),
     )
     setMessage("")
     setErrorMessage("")
-  }, [activeAction.id, activeAction.event, activeAction.date])
+  }, [activeAction.id, activeAction.event, activeAction.date, activeAction.mcpDraft])
 
   React.useEffect(() => {
     if (
@@ -731,22 +734,6 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     else setLocalMinistry(nextMinistry)
   }
 
-  const fillEventFromAI = (proposal, local, ministry) => {
-    if (form.visibility !== "public" && proposal.positions.some(position => position.audience === "public")) {
-      throw new Error("Choose a public event before adding public volunteer positions.")
-    }
-    if (ministry.id !== data.ministry.id && form.templateId) {
-      throw new Error("Clear the selected template before using AI for a different ministry.")
-    }
-    if (ministry.id !== data.ministry.id) {
-      if (onMinistryChange) onMinistryChange(ministry.id)
-      else setLocalMinistry(ministry)
-    }
-    const keys = proposal.positions.map(() => window.crypto.randomUUID())
-    setForm(current => applyEventFormProposal(current, proposal, local, ministry.id, keys))
-    setMessage("Event form filled. Review the details and positions before publishing.")
-  }
-
   const updateAssignmentSelection = (slotKey, userId) => {
     setAssignmentSelections((current) => ({ ...current, [slotKey]: userId }))
   }
@@ -864,6 +851,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
       throw new Error(result.message || "Unable to save event")
     }
     setMessage(result.message)
+    if (body.mcpDraftId) onMcpDraftPublished?.()
     setForm(initialForm())
     setConflictPreview(null)
     setConflictReason("")
@@ -893,6 +881,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
       const body = {
         ...form,
         ministryId: data.ministry.id,
+        ...(isNewEvent && activeAction.mcpDraft ? { mcpDraftId: activeAction.mcpDraft.id } : {}),
         startTime: new Date(schedulingStartTime).toISOString(),
         endTime: isNewEvent && !isAllDay && !form.endTime && !form.endDate
           ? null : new Date(schedulingEndTime).toISOString(),
@@ -1229,14 +1218,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                   : "Event details"}
               </h3>
             </div>
-            {isNewEvent && canUseEventAI && activeAction.id === "add-event" && (
-              <MinistryEventAi
-                key={data.ministry.id}
-                ministry={data.ministry}
-                ministries={ministryChoices}
-                onFill={fillEventFromAI}
-              />
-            )}
+            {isNewEvent && activeAction.id === "add-event" && <MinistryEventAi />}
             {(form.eventId || form.sourceEventId) && (
               <button
                 type="button"
@@ -1247,6 +1229,12 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
               </button>
             )}
           </div>
+
+          {activeAction.mcpDraft && (
+            <p role="status" className="mt-3 text-sm text-gray-600">
+              Review the AI draft, including the date, time, and volunteer positions, before publishing.
+            </p>
+          )}
 
           {!form.eventId && !form.sourceEventId && canManageRecurrence && (
             <div role="group" aria-label="Event frequency" className="mt-5 inline-flex flex-wrap rounded-xl bg-gray-50 p-1">

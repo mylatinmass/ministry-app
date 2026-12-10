@@ -7202,6 +7202,18 @@ export const handleEvents = async (request: Request) => {
             eventIds,
           }, 201)
         }
+        if (body.mcpDraftId !== undefined) {
+          const ministryId = cleanText(body.ministryId, 100)
+          await requireMinistryAccess(client, context.user, ministryId, true)
+          const draft = await client.query(
+            `DELETE FROM ministry_mcp_event_drafts
+             WHERE id::STRING=$1 AND ministry_id=$2 AND expires_at>now() RETURNING id`,
+            [cleanText(body.mcpDraftId, 100), ministryId],
+          )
+          if (!draft.rowCount) {
+            throw Object.assign(new Error("This event draft has expired or has already been published."), { status: 409 })
+          }
+        }
         const creation = await createEvents(client, context, body)
         await client.query("COMMIT")
         const publishedEventIds = creation.generatedSchedules

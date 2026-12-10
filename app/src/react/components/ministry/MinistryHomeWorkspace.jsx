@@ -30,6 +30,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
+import MinistryEventAi, { ministryMcpRequest } from "./MinistryEventAi"
 import MinistryAvailability from "./MinistryAvailability"
 import MinistryEventAgenda from "./MinistryEventAgenda"
 import MinistryEventDetails from "./MinistryEventDetails"
@@ -670,6 +671,8 @@ const MinistryHomeWorkspace = ({ data }) => {
   })
   const [showCreateEvent, setShowCreateEvent] = React.useState(false)
   const [createEventDate, setCreateEventDate] = React.useState("")
+  const [mcpDraft, setMcpDraft] = React.useState(null)
+  const [mcpDraftError, setMcpDraftError] = React.useState("")
   const [cloneEventDraft, setCloneEventDraft] = React.useState(null)
   const [eventView, setEventView] = React.useState("all")
   const [pinnedEventIds, setPinnedEventIds] = React.useState(() =>
@@ -689,6 +692,33 @@ const MinistryHomeWorkspace = ({ data }) => {
   const [createMinistryId, setCreateMinistryId] = React.useState(
     () => manageableMinistries[0]?.id || "",
   )
+  React.useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("aiDraft")
+    if (!id) return undefined
+    const controller = new AbortController()
+    ministryMcpRequest("draft?id=" + encodeURIComponent(id), { signal: controller.signal })
+      .then(draft => {
+        setMcpDraft(draft)
+        setSectionId("events")
+        if (draft.canManage) {
+          setCreateMinistryId(draft.ministryId)
+          setShowCreateEvent(true)
+        }
+      })
+      .catch(failure => { if (!controller.signal.aborted) setMcpDraftError(failure.message) })
+    return () => controller.abort()
+  }, [])
+
+  const clearMcpDraft = () => {
+    setMcpDraft(null)
+    setMcpDraftError("")
+    const url = new URL(window.location.href)
+    if (url.searchParams.has("aiDraft")) {
+      url.searchParams.delete("aiDraft")
+      window.history.replaceState(window.history.state, "", url)
+    }
+  }
+
   const activeSection =
     availableSections.find((section) => section.id === sectionId) ||
     availableSections[0]
@@ -900,6 +930,7 @@ const MinistryHomeWorkspace = ({ data }) => {
   }
 
   const cloneEventFromDetails = (event) => {
+    clearMcpDraft()
     const ministryId = event.ministry_id || event.coordinator_ministry_id
     if (ministryId) setCreateMinistryId(ministryId)
     setCloneEventDraft(event)
@@ -911,6 +942,7 @@ const MinistryHomeWorkspace = ({ data }) => {
 
   const openCreateEvent = (date = "") => {
     if (!manageableMinistries.length) return
+    clearMcpDraft()
     selectSection("events")
     setCloneEventDraft(null)
     setCreateEventDate(date)
@@ -1380,9 +1412,10 @@ const MinistryHomeWorkspace = ({ data }) => {
           activeAction={
             cloneEventDraft
               ? { id: "clone-event", label: "Clone event", event: cloneEventDraft }
-              : { id: "add-event", label: "Create event", date: createEventDate }
+              : { id: "add-event", label: "Create event", date: createEventDate, mcpDraft }
           }
           onEventSelect={setSelectedEvent}
+          onMcpDraftPublished={clearMcpDraft}
         />
       </div>
     ) : (
@@ -1391,6 +1424,14 @@ const MinistryHomeWorkspace = ({ data }) => {
           label="Event actions"
           actions={eventActions}
         />
+        <div className="flex justify-end"><MinistryEventAi /></div>
+        {mcpDraftError && <p role="alert" className="text-sm text-red-700">{mcpDraftError}</p>}
+        {mcpDraft && !mcpDraft.canManage && (
+          <section className="rounded-xl border border-gray-200 p-4">
+            <h2 className="font-semibold text-gray-950">{mcpDraft.form.title}</h2>
+            <p className="mt-1 text-sm text-gray-700">Share this page’s link with a {mcpDraft.ministryName} admin to review and publish the draft.</p>
+          </section>
+        )}
         {eventView === "issues" && (
           <div className="flex shrink-0 justify-center">
             <span className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm font-semibold text-orange-700">

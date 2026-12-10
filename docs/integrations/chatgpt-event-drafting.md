@@ -1,21 +1,28 @@
-# ChatGPT event drafting
+# Ministry Event Drafting MCP
 
-The Ministry app uses a server-side Sign in with ChatGPT integration so each administrator can authorize their own account. The chapel’s Ministry app owner manages the OpenAI client registration and deployment settings.
+The **Use AI** button opens ChatGPT with a prefilled prompt containing the Ministry MCP URL and setup instructions. It sends no current event details. The user chooses what to describe in the AI client.
 
-## Enable the integration
+## Setup
 
-1. Request a confidential hosted OAuth client from OpenAI with explicit approval to use ChatGPT plan inference. Website sign-in alone does not grant inference. Confirm the scopes and model supported by the approved client. See [OpenAI client registration](https://developers.openai.com/siwc/request-client-id) and [website authorization](https://developers.openai.com/siwc/website).
-2. Register the HTTPS callback `https://ministry.mylatinmass.com/api/ai/chatgpt/callback` for production. Use the appropriate hostname for an approved staging client.
-3. Set the client ID, secret, callback URL, authorized usage scopes, and approved model using the variables in `app/.env.example`. Store a separate random base64-encoded 32-byte encryption key in the deploy environment.
-4. Apply migration `20261209_01_add_event_ai.sql` to the isolated Ministry database and confirm the app runtime role can use the new tables.
-5. Set `MINISTRY_EVENT_AI_ENABLED=true` and redeploy. Verify sign-in, plan-backed generation, filling the event form with mixed member and volunteer positions, and publication in staging using an eligible ChatGPT account.
+1. Run Ministry migration `20261210_01_ministry_mcp.sql` on the isolated Ministry database and grant the Ministry runtime role access to its tables.
+2. The Vercel production deployment uses `https://ministry.mylatinmass.com` by default. For other deployments, configure `MINISTRY_MCP_ORIGIN` to the exact public HTTPS origin without a trailing slash. The MCP URL is `https://ministry.mylatinmass.com/api/mcp`.
+3. In a compatible AI client, add a remote Streamable HTTP MCP server at that URL. For [ChatGPT workspace setup](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), add it as a custom MCP server and publish it to your workspace after testing. The prefilled prompt can guide this step. An authorized workspace user still approves adding the connector.
+4. Super Admins approve users from a member’s **Account access** section with **Allow AI event drafting**. Super Admins have access through their role. Revoking approval deletes the user’s outstanding codes and tokens.
+5. On the client’s first protected tool call, the user signs in to Ministry with their own account, chooses a ministry, and approves event drafting. If they change ministries, reconnect for the new ministry.
 
-## Data and access
+## Feature boundary
 
-An authenticated Ministry administrator grants consent in the event form and signs in on OpenAI’s site. Ministry verifies the callback and keeps access and refresh tokens encrypted server-side. **Disconnect ChatGPT** deletes the saved credentials in Ministry. The user can also manage grants through OpenAI.
+Ministry provides OAuth authorization-code flow with PKCE, public-client registration, resource and issuer discovery, a one-hour access token, and rotating refresh tokens. Each consent applies to `events:draft` for one ministry. Ministry rechecks the account, approval, and ministry access on every tool call. A compatible client must support remote MCP authorization through dynamic client registration.
 
-The server extracts a generic event type and recognized duties, audience types, and spot counts. It sends only those values and fixed drafting instructions to the Responses endpoint. The request sets `store: false`. The prompt itself, ministry and user identities, exact date, location, title, and event description do not enter the provider request. Ministry does not log or save the raw drafting prompt.
+The AI client can load the [event drafting guide](../../app/src/server/ai/event-drafting.md) and submit a structured event proposal. It never receives roster, contact, RSVP, or existing calendar data. A saved proposal expires after seven days. Its review link requires a Ministry session. The draft creator can see the draft while approved, and an authorized admin of the selected ministry can open the editable event form. The normal publishing endpoint verifies the admin’s permissions and consumes the proposal in the same transaction as event creation.
 
-ChatGPT returns the order of the proposed duties and a participation category. The server validates the output against the original extracted duties. The model has no app tools. The browser applies the proposal to the regular Create Event form, along with the event name and date or time it can read from the description locally. The administrator reviews the populated form and publishes through the existing Create Event workflow. This action controls when the event goes live and opens public volunteer signup.
+ | Purpose | Endpoint |
+ | --- | --- |
+ | Remote MCP | `/api/mcp` |
+ | Protected resource metadata | `/.well-known/oauth-protected-resource/api/mcp` |
+ | Authorization metadata | `/.well-known/oauth-authorization-server` |
+ | Authorization consent | `/mcp/authorize` |
+ | OAuth code exchange | `/api/mcp/oauth/token` |
+ | Client registration | `/api/mcp/oauth/register` |
 
-If an account lacks plan access or the provider is unavailable, use the normal Create Event form. When event drafting is disabled, the Use AI button explains why and the normal Create Event form remains available.
+Future features should declare their own scopes, inputs, and tools. Event drafting cannot publish events or act outside the ministry selected during consent.

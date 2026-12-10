@@ -12,6 +12,11 @@ export default defineConfig({
   }),
   integrations: [react()],
   vite: {
+    plugins: [{
+      name: "ministry-dev-commonjs",
+      apply: "serve",
+      config: () => ({ ssr: { external: ["jsonwebtoken"] } }),
+    }],
     ssr: {
       noExternal: [
         "jsonwebtoken",

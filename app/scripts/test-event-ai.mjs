@@ -1,51 +1,52 @@
 import assert from "node:assert/strict"
-import { extractEventNeeds, validateEventProposal } from "../src/server/ai/event-proposal.ts"
+import { createHash } from "node:crypto"
+import {
+  eventDraftSchema, hashToken, normalizeEventDraft, readClient, signClient, validRedirect, validVerifier,
+} from "../src/server/mcp/protocol.ts"
+import { applyMcpEventDraft } from "../src/react/components/ministry/eventAiForm.js"
 
-const request = extractEventNeeds(
-  "A meal with four ministry members to set up tables and public volunteers to bring food and water. " +
-  "Schola, December 12 at 7:00 p.m., 123 Main Street, alex@example.com. Please send the roster.",
-)
-assert.deepEqual(request, {
-  eventKind: "meal",
-  needs: [
-    { kind: "setup", audience: "members", spots: 4 },
-    { kind: "food", audience: "public", spots: null },
-    { kind: "water", audience: "public", spots: null },
+const sample = {
+  title: "Schola potluck",
+  start: "2026-12-20T19:00",
+  positions: [
+    { name: "Set up tables", audience: "members", spots: 4 },
+    { name: "Bring food", audience: "public" },
+    { name: "Bring water", audience: "public", spots: 2 },
   ],
-})
-assert.deepEqual(validateEventProposal({ participation: "both", order: [0, 1, 2] }, request.needs)
-  .positions.map(position => position.name), ["Set up tables", "Bring food", "Bring water"])
-assert.throws(() => validateEventProposal({ participation: "volunteers", order: [0, 1, 2] }, request.needs))
-assert.throws(() => validateEventProposal({ participation: "both", order: [0, 0, 2] }, request.needs))
-assert.throws(() => validateEventProposal({ participation: "both", order: [0, 1, 2], publish: true }, request.needs))
-assert.deepEqual(extractEventNeeds("Three members to welcome guests.").needs, [
-  { kind: "greeting", audience: "members", spots: 3 },
-])
-
-console.log("Verified the event AI data boundary and proposal validation.")
-
-const { applyEventFormProposal, readEventFormDetails } = await import("../src/react/components/ministry/eventAiForm.js")
-const clock = new Date(2026, 11, 9, 12)
-const local = readEventFormDetails('A meal called "Parish potluck" on December 20 at 7 PM', clock)
-assert.deepEqual(local, { title: "Parish potluck", date: "2026-12-20", clock: "19:00" })
-assert.equal(readEventFormDetails("February 5 at 8 AM", clock).date, "2027-02-05")
-assert.equal(readEventFormDetails("February 31 at 8 AM", clock).date, undefined)
-const proposal = { ...validateEventProposal({ participation: "both", order: [0, 1, 2] }, request.needs), eventKind: "meal" }
-const form = {
-  title: "", startTime: "2026-12-09T09:00", endTime: "", endDate: "", allDay: false,
-  participationType: "members", visibility: "public", participatingMinistryIds: [],
-  inlineResponsibilities: [{ key: "manual", name: "Greeter" }],
-  description: "A local note",
 }
-const filled = applyEventFormProposal(form, proposal, local, "schola", ["setup", "food", "water"])
-assert.equal(filled.title, "Parish potluck")
-assert.equal(filled.startTime, "2026-12-20T19:00")
-assert.equal(filled.description, "A local note")
+const normalized = normalizeEventDraft(sample)
+assert.equal(normalized.title, sample.title)
+assert.deepEqual(normalized.positions, sample.positions)
+assert.equal(eventDraftSchema.additionalProperties, false)
+assert.equal(normalizeEventDraft({ ...sample, publish: true }), null)
+assert.equal(normalizeEventDraft({ ...sample, ministryId: "other" }), null)
+assert.equal(normalizeEventDraft({ ...sample, start: "2026-02-30T09:00" }), null)
+assert.equal(normalizeEventDraft({ ...sample, end: "2026-12-20T18:00" }), null)
+assert.equal(normalizeEventDraft({ ...sample, positions: [{ name: "Set up", audience: "members", spots: 0 }] }), null)
+
+const client = { name: "Test", redirects: ["https://example.test/callback"], id: "client", expiresAt: Date.now() + 60000 }
+const clientId = signClient(client, "secret")
+assert.deepEqual(readClient(clientId, "secret"), client)
+assert.equal(readClient(clientId, "other"), null)
+assert.equal(readClient(signClient({ ...client, expiresAt: 0 }, "secret"), "secret"), null)
+assert.equal(validRedirect("https://example.test/callback"), true)
+assert.equal(validRedirect("https://example.test/callback#bad"), false)
+assert.equal(validRedirect("https://user:password@example.test/callback"), false)
+assert.equal(validRedirect("http://example.test/callback"), false)
+assert.equal(validRedirect("http://127.0.0.1:1234/callback"), true)
+assert.equal(validVerifier("0".repeat(43)), true)
+assert.equal(validVerifier("short"), false)
+assert.equal(hashToken("test"), createHash("sha256").update("test").digest("base64url"))
+
+const start = { title: "", startTime: "2026-12-10T09:00", endTime: "", endDate: "", allDay: false,
+  participatingMinistryIds: [], inlineResponsibilities: [] }
+const filled = applyMcpEventDraft(start, { ministryId: "selected-ministry", form: normalized })
+assert.equal(filled.title, "Schola potluck")
+assert.equal(filled.startTime, sample.start)
 assert.equal(filled.participationType, "both")
-assert.deepEqual(filled.participatingMinistryIds, ["schola"])
-assert.deepEqual(filled.inlineResponsibilities.map(position => position.key), ["manual", "setup", "food", "water"])
-assert.equal(filled.inlineResponsibilities[1].quantityNeeded, 4)
-assert.equal(filled.inlineResponsibilities[2].quantityNeeded, "")
-assert.equal(filled.inlineResponsibilities[2].isPublicAssignment, true)
-assert.equal(applyEventFormProposal(filled, proposal, {}, "schola", ["new1", "new2", "new3"]).inlineResponsibilities.length, 4)
-console.log("Verified that AI suggestions populate the regular event form.")
+assert.deepEqual(filled.participatingMinistryIds, ["selected-ministry"])
+assert.equal(filled.inlineResponsibilities[0].quantityNeeded, 4)
+assert.equal(filled.inlineResponsibilities[1].quantityNeeded, "")
+assert.equal(filled.inlineResponsibilities[1].isPublicAssignment, true)
+
+console.log("Verified MCP registration, PKCE helpers, draft boundaries, and event form population.")

@@ -210,8 +210,8 @@ Parent/guardian: 1. Open My Profile.
 ### How to
 
 1. A Super Admin can open a member’s profile under Members and enable Allow AI event drafting. Super Admins have access through their role.
-2. Open Events, select Create Event, then select Use AI beside Event details. Ministry opens Claude with instructions for the Ministry Event Drafting connector. If the instructions are missing, paste them from your clipboard.
-3. If it is your first time, open Customize, Connectors, Add, Custom, and Web in Claude. Select OAuth with Automatic registration, then sign in to Ministry and choose the ministry. Claude Free allows one custom connector.
+2. Open Events, select Create Event, then select Use AI beside Event details. If Claude can use the Ministry connector in that chat, it asks what you want to achieve with the event. If the prefilled prompt is missing, paste it from your clipboard.
+3. If Claude cannot see a connector you already added, enable it in that chat. If it is your first time, open Customize, Connectors, Add, Custom, and Web in Claude. Select OAuth with Automatic registration, then sign in to Ministry and choose the ministry. Claude Free allows one custom connector.
 4. Describe your event in Claude. For example, ask for four ministry members to set up tables and for public volunteers to bring food and water.
 5. Open the draft link in Ministry. An admin of the selected ministry reviews the event details and positions, enters anything missing, and selects Publish Event. If you are not an admin, share the review link with an admin of the selected ministry.
 

@@ -26,12 +26,10 @@ export const useMinistryMcp = () => {
 }
 
 const eventDraftPrompt = (endpoint) => [
-    "Help me plan an event using the Ministry Event Drafting MCP connector.",
-    `Ministry's public MCP endpoint is ${endpoint}.`,
-    "If the connector is not available in this chat, guide me to Customize → Connectors → Add → Custom → Web. Use this URL and select OAuth with Automatic registration (DCR). Ask me to add and enable the connector, then sign in to Ministry if needed. Confirm the Ministry tools are available before drafting.",
-    "Once connected, read the event drafting guide. Ask what I want to achieve and clarify any consequential missing details. Only use event information I choose to share, and avoid asking for member names, contact details, or credentials.",
-    "Prepare an unpublished event draft using the Ministry tool and give me its review link. A Ministry admin will review and publish it in Ministry.",
-  ].join("\n\n")
+  'Check whether the Ministry tool prepare_event_draft is available in this chat. If it is, skip setup and ask me, “What would you like to achieve with this event?”',
+  `If the tool is missing, ask me to enable my Ministry connector in this chat. Give setup instructions only if I haven’t added it yet. The server is ${endpoint} and uses OAuth with Automatic registration (DCR).`,
+  "Use the Ministry drafting guide and the event details I share. Ask for clarification as needed, then prepare an unpublished draft and give me the Ministry review link.",
+].join("\n\n")
 
 const MinistryEventAi = () => {
   const access = useMinistryMcp()

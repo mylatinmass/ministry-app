@@ -215,7 +215,7 @@ body select.h-12 {
   }
 
   .ministry-bottom-bar {
-    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
   }
 
   .ministry-stacked-actions .ministry-bottom-bar {

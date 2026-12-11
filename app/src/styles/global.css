@@ -207,8 +207,15 @@ body select.h-12 {
 }
 
 @media (width < 64rem) {
+  .ministry-app-viewport {
+    position: fixed;
+    inset: 0;
+    height: auto;
+    min-height: 0;
+  }
+
   .ministry-bottom-bar {
-    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
   }
 
   .ministry-stacked-actions .ministry-bottom-bar {
@@ -256,6 +263,10 @@ body select.h-12 {
 }
 
 @media print {
+  .ministry-app-viewport {
+    position: static;
+  }
+
   @page {
     size: letter landscape;
     margin: 0.5in;

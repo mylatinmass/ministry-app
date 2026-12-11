@@ -48,7 +48,7 @@ import MinistryMessages from "./MinistryMessages"
 import ChapelSettings from "./ChapelSettings"
 import MinistryConflictTicker from "./MinistryConflictTicker"
 import { accountSections } from "./accountNavigation"
-import MinistrySectionActions, { MinistryMobileActionsContext } from "./MinistrySectionActions"
+import MinistrySectionActions, { MinistryMobileActionsContext, MinistryMobileActionsDock } from "./MinistrySectionActions"
 
 const accessLabels = {
   owner: "Global Owner",
@@ -1634,7 +1634,7 @@ const MinistryHomeWorkspace = ({ data }) => {
               {content}
             </MinistryMobileActionsContext.Provider>
           </div>
-          <div ref={setMobileActionsHost} className="shrink-0 lg:hidden print:hidden" />
+          <MinistryMobileActionsDock hostRef={setMobileActionsHost} />
         </main>
       </div>
 

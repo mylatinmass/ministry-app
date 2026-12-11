@@ -3,6 +3,30 @@ import { createPortal } from "react-dom"
 
 export const MinistryMobileActionsContext = React.createContext(null)
 
+export const MinistryMobileActionsDock = ({ children, hostRef, stacked = false }) => {
+  const dockRef = React.useRef(null)
+  const [height, setHeight] = React.useState(0)
+
+  React.useLayoutEffect(() => {
+    const dock = dockRef.current
+    const updateHeight = () => setHeight(dock.getBoundingClientRect().height)
+    updateHeight()
+    const observer = new ResizeObserver(updateHeight)
+    observer.observe(dock, { box: "border-box" })
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <>
+      <div aria-hidden="true" className="shrink-0 lg:hidden print:hidden" style={{ height }} />
+      <div ref={dockRef} className="fixed inset-x-0 bottom-0 z-40 lg:hidden print:hidden">
+        <div ref={hostRef} className={stacked ? "ministry-stacked-actions" : undefined} />
+        {children}
+      </div>
+    </>
+  )
+}
+
 const MinistrySectionActions = ({ actions, label }) => {
   const mobileActionsHost = React.useContext(MinistryMobileActionsContext)
   const visibleActions = actions.filter((action) => !action.hidden)

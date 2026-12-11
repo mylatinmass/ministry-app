@@ -11,7 +11,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline"
 import MinistryWorkspaceContent from "./MinistryWorkspaceContent"
-import { MinistryMobileActionsContext } from "./MinistrySectionActions"
+import { MinistryMobileActionsContext, MinistryMobileActionsDock } from "./MinistrySectionActions"
 import MinistryConflictTicker from "./MinistryConflictTicker"
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
@@ -467,34 +467,35 @@ const MinistryWorkspace = ({ data }) => {
               />
             </MinistryMobileActionsContext.Provider>
           </div>
-          <div ref={setMobileActionsHost} className="ministry-stacked-actions shrink-0 lg:hidden print:hidden" />
-          <nav
-            aria-label={`${activeSection.label} actions`}
-            className="ministry-mobile-actions ministry-bottom-bar shrink-0 border-t border-gray-200 bg-white/95 px-2 pt-2 shadow-[0_-8px_30px_rgba(63,45,29,0.10)] backdrop-blur lg:hidden print:hidden"
-          >
-            <div className="mx-auto flex max-w-xl items-start justify-around gap-1">
-              {activeSection.actions.map((item) => {
-                const Icon = item.icon
-                const active = item.id === activeAction.id
+          <MinistryMobileActionsDock hostRef={setMobileActionsHost} stacked>
+            <nav
+              aria-label={`${activeSection.label} actions`}
+              className="ministry-mobile-actions ministry-bottom-bar shrink-0 border-t border-gray-200 bg-white/95 px-2 pt-2 shadow-[0_-8px_30px_rgba(63,45,29,0.10)] backdrop-blur lg:hidden print:hidden"
+            >
+              <div className="mx-auto flex max-w-xl items-start justify-around gap-1">
+                {activeSection.actions.map((item) => {
+                  const Icon = item.icon
+                  const active = item.id === activeAction.id
 
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-guide-id={`action-${item.id}`}
-                    onClick={() => setActionId(item.id)}
-                    aria-pressed={active}
-                    className={`flex min-w-16 flex-1 flex-col items-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition ${
-                      active ? "bg-[#f7f3ef] text-[#6f4f34]" : "text-gray-500"
-                    }`}
-                  >
-                    <Icon className="size-5" />
-                    <span className="leading-tight">{item.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </nav>
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-guide-id={`action-${item.id}`}
+                      onClick={() => setActionId(item.id)}
+                      aria-pressed={active}
+                      className={`flex min-w-16 flex-1 flex-col items-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition ${
+                        active ? "bg-[#f7f3ef] text-[#6f4f34]" : "text-gray-500"
+                      }`}
+                    >
+                      <Icon className="size-5" />
+                      <span className="leading-tight">{item.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </nav>
+          </MinistryMobileActionsDock>
         </main>
       </div>
 

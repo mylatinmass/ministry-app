@@ -18,6 +18,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline"
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
+import toLocalDateTimeInput from "../../utils/toLocalDateTimeInput"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
 import MinistryOrdoReference from "./MinistryOrdoReference"
 import useAccessibleDialog from "../../hooks/useAccessibleDialog"
@@ -108,6 +109,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const [loadedDetails, setDetails] = React.useState(null)
   const details = loadedDetails?.id === event?.id ? loadedDetails : null
   const [eventNameDraft, setEventNameDraft] = React.useState(null)
+  const [rsvpDeadlineDraft, setRsvpDeadlineDraft] = React.useState(null)
+  const [isSavingRsvpDeadline, setIsSavingRsvpDeadline] = React.useState(false)
   const [isDeletingEvent, setIsDeletingEvent] = React.useState(false)
   const savedAssignmentSelections = React.useRef({})
   const [isLoading, setIsLoading] = React.useState(false)
@@ -240,6 +243,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   React.useEffect(() => {
     setResponsibilityForm(null)
     setEventNameDraft(null)
+    setRsvpDeadlineDraft(null)
     setShowFullEvent(false)
     setIsEditingResponsibilities(false)
     setMessage("")
@@ -327,6 +331,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       ))
   const canManageEvent = Boolean(details?.canManageEvent)
   const canEditEventName = canManageEvent && eventCanChange
+  const canEditRsvpDeadline = canManageEvent && eventCanChange
+  const rsvpDeadline = displayedEvent.confirmation_deadline_at
   const canDeleteEvent = canManageEvent && displayedEvent.status !== "archived"
   const canPublishDraft = canManageEvent && displayedEvent.status === "draft"
   const canMessageParticipants = canManageEvent && !canPublishDraft
@@ -357,6 +363,40 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       .map((responsibility) => responsibility.id),
   )
   const hasUnsavedChanges = eventNameChanged || changedAssignmentResponsibilities.size > 0
+
+  const saveRsvpDeadline = async (submitEvent) => {
+    submitEvent.preventDefault()
+    if (!canEditRsvpDeadline || rsvpDeadlineDraft === null || isSavingRsvpDeadline) return
+    setIsSavingRsvpDeadline(true)
+    setMessage("")
+    setErrorMessage("")
+    try {
+      const response = await fetch(getFunctionEndpoint("scheduling/events"), {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${window.sessionStorage.getItem(MINISTRY_SESSION_KEY)}`,
+        },
+        body: JSON.stringify({
+          action: "set_rsvp_deadline",
+          eventId: displayedEvent.id,
+          confirmationDeadline: rsvpDeadlineDraft ? new Date(rsvpDeadlineDraft).toISOString() : null,
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.message || "Unable to update the RSVP deadline")
+      setDetails((current) => current?.id === displayedEvent.id
+        ? { ...current, confirmation_deadline_at: result.confirmationDeadline }
+        : current)
+      setRsvpDeadlineDraft(null)
+      setMessage(result.message)
+      window.dispatchEvent(new Event("ministry-events-updated"))
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setIsSavingRsvpDeadline(false)
+    }
+  }
 
   const deleteEvent = async () => {
     if (!canDeleteEvent || isDeletingEvent || savingAssignmentId) return
@@ -506,6 +546,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       setMessage(result.message)
       setSubstitutionForm(null)
       await loadDetails()
+      window.dispatchEvent(new Event("ministry-events-updated"))
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -568,6 +609,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       if (!response.ok) throw new Error(result.message || "Unable to confirm attendance")
       setMessage(result.message)
       await loadDetails()
+      window.dispatchEvent(new Event("ministry-events-updated"))
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -596,6 +638,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       if (!response.ok) throw new Error(result.message || "Unable to update attendance")
       setMessage(result.message)
       await loadDetails()
+      window.dispatchEvent(new Event("ministry-events-updated"))
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -1575,6 +1618,48 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
               </span>
             )}
           </div>
+          {(rsvpDeadline || canEditRsvpDeadline) && (
+            <div className="mt-3 text-sm text-gray-700">
+              {canEditRsvpDeadline && rsvpDeadlineDraft !== null ? (
+                <form onSubmit={saveRsvpDeadline} className="flex flex-wrap items-end gap-2">
+                  <label className="font-semibold">
+                    RSVP deadline
+                    <input type="datetime-local" autoFocus value={rsvpDeadlineDraft}
+                      max={toLocalDateTimeInput(new Date(start.getTime() - 1))}
+                      onChange={(change) => setRsvpDeadlineDraft(change.target.value)}
+                      disabled={isSavingRsvpDeadline}
+                      className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 font-normal" />
+                  </label>
+                  <button type="submit" disabled={isSavingRsvpDeadline || rsvpDeadlineDraft === toLocalDateTimeInput(rsvpDeadline)}
+                    className="rounded-lg bg-[#896542] px-3 py-2 font-semibold text-white disabled:opacity-50">
+                    {isSavingRsvpDeadline ? "Saving…" : "Save deadline"}
+                  </button>
+                  {rsvpDeadlineDraft && (
+                    <button type="button" disabled={isSavingRsvpDeadline}
+                      onClick={() => setRsvpDeadlineDraft("")}
+                      className="rounded-lg px-3 py-2 font-semibold hover:bg-gray-100">
+                      Clear
+                    </button>
+                  )}
+                  <button type="button" disabled={isSavingRsvpDeadline}
+                    onClick={() => setRsvpDeadlineDraft(null)}
+                    className="rounded-lg px-3 py-2 font-semibold hover:bg-gray-100">
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span><span className="font-semibold">RSVP deadline</span> · {rsvpDeadline ? formatDutyTime(rsvpDeadline) : "None set"}</span>
+                  {canEditRsvpDeadline && (
+                    <button type="button" onClick={() => setRsvpDeadlineDraft(toLocalDateTimeInput(rsvpDeadline))}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold text-[#6f4f34] hover:bg-[#fbf8f4]">
+                      <PencilSquareIcon className="size-4" /> Edit deadline
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         {errorMessage && (

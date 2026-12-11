@@ -11,6 +11,7 @@ import {
   PlusIcon,
 } from "@heroicons/react/24/outline"
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
+import toInputValue from "../../utils/toLocalDateTimeInput"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
 import MinistryEventAi from "./MinistryEventAi"
 import { applyMcpEventDraft } from "./eventAiForm"
@@ -34,13 +35,6 @@ const requestHeaders = () => ({
     MINISTRY_SESSION_KEY,
   )}`,
 })
-
-const toInputValue = (value) => {
-  if (!value) return ""
-  const date = new Date(value)
-  const offset = date.getTimezoneOffset() * 60_000
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16)
-}
 
 const nextWeekInputValue = (value) => {
   if (!value) return ""

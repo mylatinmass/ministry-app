@@ -258,7 +258,11 @@ const handler = async (event) => {
             subject.last_name,
             ra.status,
             er.name AS responsibility_name,
-            er.relative_start_minutes
+            er.relative_start_minutes,
+            (ra.status IN ('pending', 'assigned') AND er.status <> 'cancelled' AND NOT EXISTS (
+              SELECT 1 FROM assignment_change_requests request
+              WHERE request.assignment_id = ra.id AND request.request_type = 'substitute'
+            )) AS needs_response
           FROM responsibility_assignments ra
           JOIN event_responsibilities er ON er.id = ra.responsibility_id
           JOIN ministry_accounts subject ON subject.id = ra.user_id
@@ -277,7 +281,7 @@ const handler = async (event) => {
               'change_requested', 'completed'
             )
           UNION ALL
-          SELECT guest.* FROM (${guestVolunteerCalendarAssignments}) AS guest
+          SELECT guest.*, false AS needs_response FROM (${guestVolunteerCalendarAssignments}) AS guest
         `,
         [context.actor.id]
       ),
@@ -361,6 +365,7 @@ const handler = async (event) => {
         firstName: assignment.first_name,
         lastName: assignment.last_name,
         status: assignment.status,
+        needsResponse: assignment.needs_response,
         responsibilityName: assignment.responsibility_name,
         dutyStartTime: new Date(
           new Date(event.start_time).getTime() +

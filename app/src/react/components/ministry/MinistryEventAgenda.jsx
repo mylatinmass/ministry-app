@@ -1,5 +1,6 @@
 import * as React from "react"
 import { StarIcon } from "@heroicons/react/24/outline"
+import { eventNeedsResponse } from "../../utils/eventResponse"
 
 const useIsomorphicLayoutEffect =
   typeof window === "undefined" ? React.useEffect : React.useLayoutEffect
@@ -27,6 +28,7 @@ const MinistryEventAgenda = ({
   showDateRail = false,
   onEventSelect,
   useAssignmentTime = false,
+  prioritizeResponses = false,
   dateKeys: requestedDateKeys,
   initialFocusDate,
   focusRequestKey,
@@ -39,15 +41,19 @@ const MinistryEventAgenda = ({
   const scrollContainerRef = React.useRef(null)
   const boundaryLockRef = React.useRef(false)
   const touchStartRef = React.useRef(null)
-  const groupedEvents = events.reduce((groups, event) => {
+  const groupedEvents = {}
+  const responseGroups = {}
+  const now = Date.now()
+  for (const event of events) {
     const displayTime = useAssignmentTime && event.assignment_start_time
       ? event.assignment_start_time
       : event.start_time
     const key = toDateKey(displayTime)
+    const groups = prioritizeResponses && eventNeedsResponse(event, event.visibleProfileAssignments, now)
+      ? responseGroups : groupedEvents
     if (!groups[key]) groups[key] = []
     groups[key].push(event)
-    return groups
-  }, {})
+  }
   const eventDateKeys = Object.keys(groupedEvents).sort()
   const availableDateKeys = requestedDateKeys?.length
     ? [...new Set(requestedDateKeys)].sort()
@@ -55,7 +61,11 @@ const MinistryEventAgenda = ({
   const dateKeys = showDateRail
     ? availableDateKeys.filter((key) => groupedEvents[key]?.length)
     : availableDateKeys
-  const dateKeySignature = dateKeys.join("|")
+  const agendaDays = [
+    ...Object.keys(responseGroups).sort().map((key) => ({ key, dayEvents: responseGroups[key], needsResponse: true })),
+    ...dateKeys.map((key) => ({ key, dayEvents: groupedEvents[key] || [], needsResponse: false })),
+  ]
+  const dateKeySignature = agendaDays.map(({ key, needsResponse }) => `${needsResponse}:${key}`).join("|")
   const focusKey = initialFocusDate ? toDateKey(initialFocusDate) : null
   const targetFocusKey = focusKey
     ? dateKeys.find((key) => key >= focusKey) || dateKeys.at(-1)
@@ -148,15 +158,14 @@ const MinistryEventAgenda = ({
       }}
       className="ministry-scroll-region min-h-0 w-full max-w-full flex-1 overflow-x-hidden overflow-y-auto"
     >
-      {dateKeys.length ? (
+      {agendaDays.length ? (
         <div className={showDateRail ? "space-y-4" : "space-y-2"}>
-          {dateKeys.map((key) => {
+          {agendaDays.map(({ key, dayEvents, needsResponse }) => {
             const date = new Date(`${key}T12:00:00`)
-            const dayEvents = groupedEvents[key] || []
 
             return (
               <section
-                key={key}
+                key={`${needsResponse}:${key}`}
                 data-agenda-date={key}
                 className={showDateRail ? "grid grid-cols-[4.25rem_minmax(0,1fr)] items-stretch gap-3 sm:grid-cols-[5rem_minmax(0,1fr)]" : ""}
               >
@@ -233,8 +242,10 @@ const MinistryEventAgenda = ({
                       return (
                         <div
                           key={event.id}
-                          className={`relative w-full transition hover:bg-gray-50 ${
-                            showDateRail
+                          className={`relative w-full transition ${
+                            needsResponse
+                              ? "rounded-xl border border-orange-800 bg-orange-700 text-white hover:bg-orange-800"
+                              : showDateRail
                               ? `rounded-xl border ${
                                   event.is_assigned
                                     ? "border-l-8 border-orange-500 bg-orange-50/30"
@@ -245,19 +256,19 @@ const MinistryEventAgenda = ({
                                     ? "border-orange-400"
                                     : "border-gray-200"
                                 }`
-                          }`}
+                          } ${needsResponse ? "" : "hover:bg-gray-50"}`}
                         >
                           <button
                             type="button"
                             onClick={() => onEventSelect?.(event)}
-                            aria-label={`${eventName || templateName || "Event"}, ${new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(displayTime))}${event.is_assigned ? ", includes your assignment" : ""}`}
+                            aria-label={`${eventName || templateName || "Event"}, ${new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(displayTime))}${needsResponse ? ", response needed" : event.is_assigned ? ", includes your assignment" : ""}`}
                             className={`flex w-full flex-col gap-1 px-4 py-3 text-left ${
                               onTogglePin ? "pr-14" : ""
                             } ${showDateRail ? "items-stretch" : "items-center py-2"}`}
                           >
-                          <div className="flex w-full flex-row items-center gap-2 text-sm leading-relaxed text-gray-400">
+                          <div className={`flex w-full flex-row items-center gap-2 text-sm leading-relaxed ${needsResponse ? "text-white" : "text-gray-400"}`}>
                             {showDateRail && (
-                              <span className="font-semibold uppercase text-gray-500">
+                              <span className={`font-semibold uppercase ${needsResponse ? "text-white" : "text-gray-500"}`}>
                                 {new Intl.DateTimeFormat("en-US", {
                                   weekday: "short",
                                 }).format(new Date(displayTime))}
@@ -291,6 +302,7 @@ const MinistryEventAgenda = ({
                               {eventName}
                             </p>
                           )}
+                          {needsResponse && <span className="text-xs font-semibold">Response needed</span>}
                           <div className="min-w-0">
 
 
@@ -323,7 +335,9 @@ const MinistryEventAgenda = ({
                               aria-pressed={isPinned}
                               aria-label={`${isPinned ? "Unpin" : "Pin"} ${eventName || templateName || "event"}`}
                               className={`absolute right-3 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full transition disabled:opacity-50 ${
-                                isPinned
+                                needsResponse
+                                  ? "text-white hover:bg-white/20"
+                                  : isPinned
                                   ? "bg-[#f4ede6] text-[#896542]"
                                   : "text-gray-400 hover:bg-[#f7f3ef] hover:text-[#896542]"
                               }`}

@@ -5971,6 +5971,35 @@ export const updateEvent = async (
   const event = eventResult.rows[0]
   if (!event) throw Object.assign(new Error("Event not found"), { status: 404 })
 
+  if (body.action === "set_rsvp_deadline") {
+    await requireMinistryAccess(client, context.user, event.ministry_id, true)
+    if (["cancelled", "completed", "archived"].includes(event.status)) {
+      throw Object.assign(new Error("This event’s RSVP deadline can no longer be changed"), { status: 409 })
+    }
+    const confirmationDeadline = body.confirmationDeadline === null
+      ? null
+      : parseDate(body.confirmationDeadline, "RSVP deadline")
+    if (confirmationDeadline && confirmationDeadline >= new Date(event.start_time)) {
+      throw Object.assign(new Error("The RSVP deadline must be before the event starts"), { status: 400 })
+    }
+    const previous = event.confirmation_deadline_at
+    if ((previous ? new Date(previous).getTime() : null) !== (confirmationDeadline?.getTime() ?? null)) {
+      await client.query(
+        `UPDATE events SET confirmation_deadline_at = $2, version = version + 1, updated_at = now() WHERE id = $1`,
+        [event.id, confirmationDeadline],
+      )
+      await writeSchedulingAudit(client, context, {
+        action: "event.rsvp_deadline_updated",
+        entityType: "event",
+        entityId: event.id,
+        ministryId: event.ministry_id,
+        beforeData: { confirmationDeadline: previous },
+        afterData: { confirmationDeadline },
+      })
+    }
+    return { message: "RSVP deadline updated", eventIds: [event.id], confirmationDeadline }
+  }
+
   if (
     body.action === "replace_template" &&
     body.updateScope === "this_and_future"
@@ -7378,6 +7407,7 @@ export const handleEvents = async (request: Request) => {
             (typeof result === "string" ? result : result?.message) ||
             "Event updated",
           eventId: body.eventId,
+          ...(body.action === "set_rsvp_deadline" ? { confirmationDeadline: result.confirmationDeadline } : {}),
         })
       }
       await client.query("ROLLBACK")

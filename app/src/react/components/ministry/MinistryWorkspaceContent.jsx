@@ -24,6 +24,7 @@ import MinistrySupport from "./MinistrySupport"
 import MinistryReports from "./MinistryReports"
 import { MinistryOpenRolesSkeleton } from "./MinistryLoadingSkeleton"
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
+import { eventNeedsResponse } from "../../utils/eventResponse"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
 import {
   downloadEventSchedulePdf,
@@ -94,7 +95,7 @@ const StatCard = ({ label, value, icon: Icon, active, onClick }) => (
   </button>
 )
 
-const EventList = ({ events, onEventSelect }) => {
+const EventList = ({ events, onEventSelect, responseEventIds }) => {
   if (!events.length) {
     return (
       <EmptyPanel
@@ -107,6 +108,7 @@ const EventList = ({ events, onEventSelect }) => {
   return (
     <div className="space-y-3">
       {events.map((event) => {
+        const needsResponse = responseEventIds?.has(event.id)
         const openPositions = Number(event.open_position_count || 0)
         const now = Date.now()
         const startTime = new Date(event.start_time).getTime()
@@ -129,27 +131,29 @@ const EventList = ({ events, onEventSelect }) => {
             key={event.id}
             type="button"
             onClick={() => onEventSelect?.(event)}
-            className={`flex w-full gap-3 rounded-xl border bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
-              event.is_assigned
-                ? "border-orange-400 hover:border-orange-500"
-                : "border-gray-200 hover:border-[#C1A387]"
+            className={`flex w-full gap-3 rounded-xl border p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+              needsResponse
+                ? "border-orange-800 bg-orange-700 text-white hover:bg-orange-800"
+                : event.is_assigned
+                  ? "border-orange-400 bg-white hover:border-orange-500"
+                  : "border-gray-200 bg-white hover:border-[#C1A387]"
             }`}
           >
             <div className="w-1 shrink-0 rounded-full bg-[#C1A387]" />
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#896542]">
+                  <p className={`text-xs font-semibold uppercase tracking-wide ${needsResponse ? "text-white" : "text-[#896542]"}`}>
                     {formatEventDate(event.start_time)}
                   </p>
-                  <h3 className="mt-0.5 truncate font-semibold text-gray-900">
+                  <h3 className={`mt-0.5 truncate font-semibold ${needsResponse ? "text-white" : "text-gray-900"}`}>
                     {event.title}
                   </h3>
-                  <p className="mt-1 truncate text-xs text-gray-500">
+                  <p className={`mt-1 truncate text-xs ${needsResponse ? "text-white" : "text-gray-500"}`}>
                     Template: {event.template_name || "Custom event"}
                   </p>
                   {event.visibleProfileAssignments?.length > 0 && (
-                    <p className="mt-1 truncate text-xs text-gray-500">
+                    <p className={`mt-1 truncate text-xs ${needsResponse ? "text-white" : "text-gray-500"}`}>
                       {event.visibleProfileAssignments
                         .map(
                           (assignment) =>
@@ -158,6 +162,7 @@ const EventList = ({ events, onEventSelect }) => {
                         .join(" · ")}
                     </p>
                   )}
+                  {needsResponse && <p className="mt-1 text-xs font-semibold">Response needed</p>}
                 </div>
                 <span
                   title={coverageLabel}
@@ -1090,10 +1095,20 @@ const MinistryWorkspaceContent = ({
   } else if (section.id === "events") {
     if (data.ministry.accessLevel === "member") {
       const calendarEvents = data.calendarEvents || data.events
-      const visibleEvents =
-        activeAction.id === "my-events"
-          ? calendarEvents.filter((event) => event.is_assigned)
-          : calendarEvents
+      const showMyEvents = activeAction.id === "my-events"
+      const visibleEvents = showMyEvents
+        ? calendarEvents.filter((event) => event.is_assigned)
+        : calendarEvents
+      const responseEventIds = new Set(showMyEvents
+        ? visibleEvents.filter((event) => eventNeedsResponse(
+          event, event.profileAssignments?.filter((assignment) => assignment.profileId === data.user.id),
+        )).map((event) => event.id)
+        : [])
+      if (showMyEvents) {
+        visibleEvents.sort((first, second) =>
+          Number(responseEventIds.has(second.id)) - Number(responseEventIds.has(first.id)),
+        )
+      }
       const eventRange = getEventRange(visibleEvents)
       content = (
         <div className="space-y-3">
@@ -1114,7 +1129,7 @@ const MinistryWorkspaceContent = ({
               <DocumentArrowDownIcon className="size-4" /> Download PDF
             </button>
           </div>
-          <EventList events={visibleEvents} onEventSelect={setSelectedEvent} />
+          <EventList events={visibleEvents} onEventSelect={setSelectedEvent} responseEventIds={responseEventIds} />
         </div>
       )
     } else {

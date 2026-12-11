@@ -1450,6 +1450,7 @@ const MinistryHomeWorkspace = ({ data }) => {
           />
         ) : (
         <MinistryEventAgenda
+          key={eventView}
           events={eventSectionEvents}
           label={eventView === "mine" ? "My events" : eventView === "pinned" ? "Pinned events" : "Available events"}
           emptyTitle={eventView === "mine" ? "No assigned events" : eventView === "pinned" ? "No pinned events" : "Nothing needs attention"}
@@ -1457,6 +1458,7 @@ const MinistryHomeWorkspace = ({ data }) => {
           onEventSelect={setSelectedEvent}
           showDateRail
           useAssignmentTime={eventView === "mine"}
+          prioritizeResponses={eventView === "mine"}
           pinnedEventIds={pinnedEventIds}
           pinUpdatingEventIds={pinUpdatingEventIds}
           onTogglePin={togglePinnedEvent}

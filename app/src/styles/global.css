@@ -206,13 +206,13 @@ body select.h-12 {
   height: auto;
 }
 
-.ministry-workspace-main-with-actions {
-  padding-bottom: calc(env(safe-area-inset-bottom) + 6.5rem);
-}
+@media (width < 64rem) {
+  .ministry-bottom-bar {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
+  }
 
-@media (min-width: 1024px) {
-  .ministry-workspace-main-with-actions {
-    padding-bottom: 0;
+  .ministry-stacked-actions .ministry-bottom-bar {
+    padding-bottom: 0.5rem;
   }
 }
 

@@ -11,6 +11,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline"
 import MinistryWorkspaceContent from "./MinistryWorkspaceContent"
+import { MinistryMobileActionsContext } from "./MinistrySectionActions"
 import MinistryConflictTicker from "./MinistryConflictTicker"
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
@@ -28,6 +29,7 @@ const accessLabels = {
 }
 
 const MinistryWorkspace = ({ data }) => {
+  const [mobileActionsHost, setMobileActionsHost] = React.useState(null)
   const pendingAccessCount = usePendingAccessCount()
   const isMember = data.ministry.accessLevel === "member"
   const hasGlobalAccess = ["owner", "super_admin"].includes(
@@ -266,9 +268,9 @@ const MinistryWorkspace = ({ data }) => {
         </aside>
 
         <main
-          className="ministry-workspace-main-with-actions flex h-full min-w-0 flex-1 flex-col overflow-hidden"
+          className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
         >
-          <header className="ministry-workspace-header ministry-responsive-header flex items-center border-b border-gray-100 px-4 py-2 bg-white">
+          <header className="ministry-workspace-header ministry-responsive-header flex shrink-0 items-center border-b border-gray-100 px-4 py-2 bg-white">
             <div className="contents">
               <div className="order-1 min-w-0 flex-1">
                 <div className="flex items-start gap-2">
@@ -454,15 +456,45 @@ const MinistryWorkspace = ({ data }) => {
               isSchedule ? "overflow-hidden" : "overflow-y-auto"
             }`}
           >
-            <MinistryWorkspaceContent
-              data={workspaceData}
-              section={activeSection}
-              activeAction={activeAction}
-              currentUser={currentUser}
-              onUserUpdate={setCurrentUser}
-              onOpenWorkspaceArea={openWorkspaceArea}
-            />
+            <MinistryMobileActionsContext.Provider value={mobileActionsHost}>
+              <MinistryWorkspaceContent
+                data={workspaceData}
+                section={activeSection}
+                activeAction={activeAction}
+                currentUser={currentUser}
+                onUserUpdate={setCurrentUser}
+                onOpenWorkspaceArea={openWorkspaceArea}
+              />
+            </MinistryMobileActionsContext.Provider>
           </div>
+          <div ref={setMobileActionsHost} className="ministry-stacked-actions shrink-0 lg:hidden print:hidden" />
+          <nav
+            aria-label={`${activeSection.label} actions`}
+            className="ministry-mobile-actions ministry-bottom-bar shrink-0 border-t border-gray-200 bg-white/95 px-2 pt-2 shadow-[0_-8px_30px_rgba(63,45,29,0.10)] backdrop-blur lg:hidden print:hidden"
+          >
+            <div className="mx-auto flex max-w-xl items-start justify-around gap-1">
+              {activeSection.actions.map((item) => {
+                const Icon = item.icon
+                const active = item.id === activeAction.id
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-guide-id={`action-${item.id}`}
+                    onClick={() => setActionId(item.id)}
+                    aria-pressed={active}
+                    className={`flex min-w-16 flex-1 flex-col items-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition ${
+                      active ? "bg-[#f7f3ef] text-[#6f4f34]" : "text-gray-500"
+                    }`}
+                  >
+                    <Icon className="size-5" />
+                    <span className="leading-tight">{item.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </nav>
         </main>
       </div>
 
@@ -586,34 +618,6 @@ const MinistryWorkspace = ({ data }) => {
           </div>
         </aside>
       </div>
-
-      <nav
-        aria-label={`${activeSection.label} actions`}
-        className="ministry-mobile-actions fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2 shadow-[0_-8px_30px_rgba(63,45,29,0.10)] backdrop-blur lg:hidden"
-      >
-        <div className="mx-auto flex max-w-xl items-start justify-around gap-1">
-          {activeSection.actions.map((item) => {
-            const Icon = item.icon
-            const active = item.id === activeAction.id
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                data-guide-id={`action-${item.id}`}
-                onClick={() => setActionId(item.id)}
-                aria-pressed={active}
-                className={`flex min-w-16 flex-1 flex-col items-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition ${
-                  active ? "bg-[#f7f3ef] text-[#6f4f34]" : "text-gray-500"
-                }`}
-              >
-                <Icon className="size-5" />
-                <span className="leading-tight">{item.label}</span>
-              </button>
-            )
-          })}
-        </div>
-      </nav>
     </div>
   )
 }

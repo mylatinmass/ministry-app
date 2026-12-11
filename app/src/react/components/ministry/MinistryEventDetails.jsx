@@ -1342,7 +1342,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     )
 
     return (
-      <footer className="sticky bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 shadow-[0_-8px_24px_rgba(17,24,39,0.06)] backdrop-blur sm:px-6">
+      <footer className="ministry-bottom-bar z-20 max-h-[60dvh] shrink-0 overflow-y-auto overscroll-y-contain border-t border-gray-200 bg-white/95 px-4 py-3 shadow-[0_-8px_24px_rgba(17,24,39,0.06)] backdrop-blur sm:px-6">
         <div className="mx-auto w-full max-w-4xl">
           {substitutionForm ? (
             <form onSubmit={submitSubstitutionRequest} className="space-y-3">
@@ -1460,11 +1460,11 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       role="dialog"
       aria-modal="true"
       aria-labelledby="ministry-event-details-title"
-      className={`fixed inset-0 z-[90] overflow-x-hidden overflow-y-auto bg-white transition-transform duration-300 ease-out lg:transition-none ${
+      className={`fixed inset-0 z-[90] flex flex-col overflow-hidden bg-white transition-transform duration-300 ease-out lg:transition-none ${
         isPresented ? "translate-x-0" : "translate-x-full"
       }`}
     >
-      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white/95 px-4 py-3 backdrop-blur sm:px-6">
+      <header className="z-10 flex shrink-0 items-center justify-between border-b border-gray-100 bg-white/95 px-4 py-3 backdrop-blur sm:px-6">
         <button
           type="button"
           onClick={closeDetails}
@@ -1486,6 +1486,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
         </button>
       </header>
 
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain">
       <main className="mx-auto w-11/12 max-w-4xl py-6 sm:py-9">
         {showSignupView ? (
           <section className="mx-auto max-w-2xl">
@@ -2918,6 +2919,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           </>
         )}
       </main>
+      </div>
       {!showSignupView && renderAssignmentResponseFooter()}
     </div>
   )

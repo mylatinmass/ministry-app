@@ -435,7 +435,7 @@ const MinistryAvailability = ({ ministryId = "" }) => {
   )
 
   return (
-    <div className="w-full space-y-5 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-10">
+    <div className="w-full space-y-5 lg:pb-10">
       <MinistrySectionActions
         label="Availability views"
         actions={[

@@ -718,7 +718,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
     isEditing ? cancelEditing() : beginEditing()
 
   return (
-    <div className="relative mx-auto max-w-5xl pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-4">
+    <div className="relative mx-auto max-w-5xl lg:pb-4">
       <MinistrySectionActions
         label="Profile sections"
         actions={profileSections.map(([id, label, icon]) => ({

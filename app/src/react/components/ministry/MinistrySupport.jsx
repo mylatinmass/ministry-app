@@ -128,7 +128,7 @@ const MinistrySupport = ({ ministryName = "", initialView = "documentation" }) =
   }
 
   return (
-    <div className="mx-auto max-w-5xl pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-0">
+    <div className="mx-auto max-w-5xl">
       <nav aria-label="Support sections" className="mb-4 grid grid-cols-2 gap-2 rounded-2xl border border-gray-100 bg-white p-2 shadow-sm sm:flex sm:w-fit">
         <button
           type="button"

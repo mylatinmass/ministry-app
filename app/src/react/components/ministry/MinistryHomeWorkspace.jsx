@@ -48,7 +48,7 @@ import MinistryMessages from "./MinistryMessages"
 import ChapelSettings from "./ChapelSettings"
 import MinistryConflictTicker from "./MinistryConflictTicker"
 import { accountSections } from "./accountNavigation"
-import MinistrySectionActions from "./MinistrySectionActions"
+import MinistrySectionActions, { MinistryMobileActionsContext } from "./MinistrySectionActions"
 
 const accessLabels = {
   owner: "Global Owner",
@@ -315,7 +315,7 @@ const MinistryCards = ({
   }
 
   return (
-    <div className="pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-0">
+    <div>
       <MinistrySectionActions
           label="Ministry actions"
           actions={[
@@ -579,6 +579,7 @@ const MinistryCards = ({
 }
 
 const MinistryHomeWorkspace = ({ data }) => {
+  const [mobileActionsHost, setMobileActionsHost] = React.useState(null)
   const pendingAccessCount = usePendingAccessCount()
   const hasGlobalAccess = ["owner", "super_admin"].includes(
     data.user.globalRole
@@ -1403,7 +1404,7 @@ const MinistryHomeWorkspace = ({ data }) => {
       },
     ]
     content = showCreateEvent && canCreateEvents && createMinistry ? (
-      <div className="space-y-5 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-0">
+      <div className="space-y-5">
         <MinistrySectionActions label="Event actions" actions={eventActions} />
         <MinistryEvents
           data={{ ministry: createMinistry, user: currentUser }}
@@ -1419,7 +1420,7 @@ const MinistryHomeWorkspace = ({ data }) => {
         />
       </div>
     ) : (
-      <div className="flex h-full min-h-0 flex-col gap-5 pb-[calc(env(safe-area-inset-bottom)+4.75rem)] lg:pb-0">
+      <div className="flex h-full min-h-0 flex-col gap-5">
         <MinistrySectionActions
           label="Event actions"
           actions={eventActions}
@@ -1629,8 +1630,11 @@ const MinistryHomeWorkspace = ({ data }) => {
                 : "ministry-scroll-region overflow-y-auto"
             }`}
           >
-            {content}
+            <MinistryMobileActionsContext.Provider value={mobileActionsHost}>
+              {content}
+            </MinistryMobileActionsContext.Provider>
           </div>
+          <div ref={setMobileActionsHost} className="shrink-0 lg:hidden print:hidden" />
         </main>
       </div>
 

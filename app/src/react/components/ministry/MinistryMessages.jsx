@@ -187,7 +187,7 @@ const MinistryMessages = ({ onUnreadCountChange, initialMinistryId = "" }) => {
   }
 
   return (
-    <div className="space-y-4 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-0">
+    <div className="space-y-4">
       <MinistrySectionActions
         label="Message actions"
         actions={[

@@ -290,7 +290,7 @@ const MinistryGlobalMembers = () => {
     const isCurrentUser = selectedMember.id === data.currentUserId
 
     return (
-      <div className="space-y-5 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-0">
+      <div className="space-y-5">
         {data.canManage && <MinistrySectionActions label="Member actions" actions={memberActions} />}
         {notice}
         <button
@@ -638,7 +638,7 @@ const MinistryGlobalMembers = () => {
   }
 
   return (
-    <div className={`space-y-4 ${data.canManage ? "pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-0" : "pb-0"}`}>
+    <div className="space-y-4">
       {data.canManage && (
         <MinistrySectionActions
           label="Member actions"

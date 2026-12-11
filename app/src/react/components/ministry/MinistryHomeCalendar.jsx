@@ -323,7 +323,7 @@ const MinistryHomeCalendar = ({ events = [], onEventSelect, onAddEvent }) => {
           : `Events in ${visibleMonthLabel}`;
 
   return (
-    <section className="flex h-full min-h-0 flex-col pb-[calc(env(safe-area-inset-bottom)+4.75rem)] lg:pb-0">
+    <section className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 pb-4">
         <MinistrySectionActions
           label="Calendar view"

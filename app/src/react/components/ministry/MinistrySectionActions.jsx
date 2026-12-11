@@ -1,6 +1,10 @@
 import * as React from "react"
+import { createPortal } from "react-dom"
+
+export const MinistryMobileActionsContext = React.createContext(null)
 
 const MinistrySectionActions = ({ actions, label }) => {
+  const mobileActionsHost = React.useContext(MinistryMobileActionsContext)
   const visibleActions = actions.filter((action) => !action.hidden)
 
   const renderAction = (action, mobile = false) => {
@@ -39,9 +43,9 @@ const MinistrySectionActions = ({ actions, label }) => {
           {visibleActions.map((action) => renderAction(action))}
         </div>
       </nav>
-      <nav
+      {mobileActionsHost && visibleActions.length > 0 && createPortal(<nav
         aria-label={label}
-        className="ministry-mobile-actions fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2 shadow-[0_-8px_30px_rgba(63,45,29,0.10)] backdrop-blur lg:hidden"
+        className="ministry-mobile-actions ministry-bottom-bar border-t border-gray-200 bg-white/95 px-2 pt-2 shadow-[0_-8px_30px_rgba(63,45,29,0.10)] backdrop-blur"
       >
         <div
           className="mx-auto grid max-w-xl gap-1"
@@ -49,7 +53,7 @@ const MinistrySectionActions = ({ actions, label }) => {
         >
           {visibleActions.map((action) => renderAction(action, true))}
         </div>
-      </nav>
+      </nav>, mobileActionsHost)}
     </>
   )
 }

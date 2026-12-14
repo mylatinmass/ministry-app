@@ -60,7 +60,7 @@ const AccessRequestRow = ({ request, pending, onReview }) => {
             {request.ministries.map((ministry) => <option key={ministry.id} value={ministry.id}>{ministry.name}</option>)}
           </select>
         )}
-        <button type="button" disabled={pending || !ministryId} className="rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" onClick={() => onReview(request.id, "approve_access_request", ministryId)}>Approve and send invitation</button>
+        <button type="button" disabled={pending || !ministryId} className="rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" onClick={() => onReview(request.id, "approve_access_request", ministryId)}>{request.hasExistingAccount ? "Approve membership" : "Approve and send invitation"}</button>
         <button type="button" disabled={pending} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold disabled:opacity-50" onClick={() => onReview(request.id, "decline_access_request")}>Decline</button>
       </div>
     </article>

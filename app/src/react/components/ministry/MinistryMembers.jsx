@@ -1156,9 +1156,6 @@ const MinistryMembers = ({ data, activeAction }) => {
             {memberData.canManage && (
               <>
                 <h3 className="mb-4 century-font text-xl text-gray-900">Access requests</h3>
-                <p className="mb-3 text-xs leading-relaxed text-gray-500">
-                  Approving here sends a {data.ministry.name} invitation.
-                </p>
                 <div className="mb-6 space-y-3">
                   {memberData.accessRequests?.length ? memberData.accessRequests.map((request) => (
                     <article key={request.id} className="rounded-xl border border-[#e6ddd4] bg-[#faf8f5] p-4">
@@ -1166,7 +1163,7 @@ const MinistryMembers = ({ data, activeAction }) => {
                       {request.ministryName && <p className="mt-1 text-sm text-gray-600">{request.ministryName} invite link</p>}
                       {request.eventTitle && <p className="mt-1 text-sm text-gray-600">{request.eventTitle}</p>}
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <button type="button" onClick={() => updateMembership({ action: "approve_access_request", requestId: request.id })} className="rounded-lg bg-[#896542] px-3 py-2 text-xs font-semibold text-white">Approve for this ministry</button>
+                        <button type="button" onClick={() => updateMembership({ action: "approve_access_request", requestId: request.id })} className="rounded-lg bg-[#896542] px-3 py-2 text-xs font-semibold text-white">{request.hasExistingAccount ? "Approve membership" : "Approve and send invitation"}</button>
                         <button type="button" onClick={() => updateMembership({ action: "decline_access_request", requestId: request.id })} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600">Decline</button>
                       </div>
                     </article>

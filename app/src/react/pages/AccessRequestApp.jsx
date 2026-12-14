@@ -96,9 +96,7 @@ const AccessRequestApp = () => {
               {formConfig?.ministryName ? `Request to join ${formConfig.ministryName}` : "Request access"}
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-gray-600">
-              {formConfig?.ministryName
-                ? "A ministry administrator will review your request. If approved, you’ll receive an invitation to join by email."
-                : "Tell us who you are. An administrator will review your request before sending an invitation."}
+              An administrator will review your request and email you the decision. If you already have a Ministry account, use the same email address so we can add the ministry to your account.
             </p>
           </header>
 

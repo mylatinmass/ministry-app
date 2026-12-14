@@ -84,7 +84,7 @@ const buildMinistryInvitationEmail = ({
   return { subject, html, text }
 }
 
-const sendMinistryInvitationEmail = async (options) => {
+const sendMinistryEmail = async (email, message) => {
   assertLiveDeliveryAllowed("ALLOW_LOCAL_INVITATION_DELIVERY")
   if (!process.env.GMAIL_USER || !process.env.GMAIL_PASS) {
     throw new Error("Invitation email is not configured")
@@ -94,17 +94,29 @@ const sendMinistryInvitationEmail = async (options) => {
     service: "gmail",
     auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_PASS },
   })
-  const message = buildMinistryInvitationEmail(options)
-
   return transporter.sendMail({
     from: `"My Latin Mass" <${process.env.GMAIL_USER}>`,
     replyTo: process.env.GMAIL_USER,
-    to: options.email,
+    to: email,
     ...message,
   })
+}
+
+const sendMinistryInvitationEmail = (options) =>
+  sendMinistryEmail(options.email, buildMinistryInvitationEmail(options))
+
+const sendMinistryAccessDecisionEmail = ({ email, ministryName, approved }) => {
+  const name = ministryName?.replace(/\s+/g, " ").trim()
+  const request = name ? `Your request to join ${name}` : "Your Ministry app access request"
+  const subject = `${request} was ${approved ? "approved" : "declined"}`
+  const text = approved
+    ? `${subject}. You can sign in with your existing account now and open the ministry.\n\nhttps://ministry.mylatinmass.com/`
+    : `${subject}.`
+  return sendMinistryEmail(email, { subject, text })
 }
 
 module.exports = {
   buildMinistryInvitationEmail,
   sendMinistryInvitationEmail,
+  sendMinistryAccessDecisionEmail,
 }

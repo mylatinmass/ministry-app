@@ -7,7 +7,7 @@ const { normalizeAccessCode, isAccessCode, findMinistryAccessLink } = require(".
 const invalidLink = "This ministry invite link is no longer available. Ask the ministry for its current link."
 
 const genericMessage =
-  "Your request has been received. If you are eligible, an administrator will email you an invitation."
+  "Your request has been received. We’ll email you after an administrator reviews it."
 
 const jsonResponse = (statusCode, body) => ({
   statusCode,

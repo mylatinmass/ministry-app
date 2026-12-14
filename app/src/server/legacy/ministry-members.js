@@ -1,5 +1,5 @@
 const { normalizeAccessCode, isAccessCode } = require("./helper/ministry-access-links")
-const { listPendingAccessRequests } = require("./helper/access-request-review")
+const { existingRequesterEligibility, listPendingAccessRequests } = require("./helper/access-request-review")
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const { existingMemberEligibility } = require("./helper/existing-member-eligibility")
@@ -16,6 +16,7 @@ const {
   normalizeEmail,
 } = require("./helper/ministry-invitations")
 const {
+  sendMinistryAccessDecisionEmail,
   sendMinistryInvitationEmail,
 } = require("./helper/ministry-invitation-email")
 const {
@@ -625,6 +626,7 @@ const listMembers = async (client, user, ministryId, canAddExisting = false) => 
       requestedAt: request.created_at,
       eventTitle: request.event_title || null,
       ministryName: request.requested_ministry_name || null,
+      hasExistingAccount: Boolean(request.existing_user_id),
     })),
   })
 }
@@ -1927,17 +1929,13 @@ const updateMembership = async (
         afterData: {
           status: nextStatus,
           assignedMinistryId: nextStatus === "approved" ? approvalMinistryId : null,
+          ...(accessRequest.existing_user_id ? { existingUserId: accessRequest.existing_user_id } : {}),
         },
       })
     }
-    if (nextStatus === "approved") {
-      const request = await client.query(
-        "SELECT email FROM ministry_access_requests WHERE id = $1 AND status = 'pending'",
-        [requestId]
-      )
-      if (!request.rowCount) return jsonResponse(409, { message: "This access request was already reviewed" })
+    if (nextStatus === "approved" && !accessRequest.existing_user_id) {
       const invitation = await createInvitation(client, event, user, actor, invitationMinistries, {
-        email: request.rows[0].email, ministryIds: [approvalMinistryId],
+        email: accessRequest.email, ministryIds: [approvalMinistryId],
       }, { recordReview, eventId: accessRequest.event_id }).catch(async (error) => {
         if (error.invitationDeliveryFailed) {
           await client.query(`
@@ -1949,23 +1947,57 @@ const updateMembership = async (
         throw error
       })
       if (invitation.statusCode >= 300) return invitation
-    } else {
-      await client.query("BEGIN")
-      try {
-        await recordReview()
-        await client.query("COMMIT")
-      } catch (error) {
-        await client.query("ROLLBACK")
-        throw error
-      }
+      return jsonResponse(200, { success: true, message: "Access request approved and invitation emailed" })
     }
-    return jsonResponse(200, {
-      success: true,
-      message:
-        nextStatus === "approved"
-          ? "Access request approved and invitation emailed"
-          : "Access request declined",
-    })
+
+    const approved = nextStatus === "approved"
+    await client.query("BEGIN")
+    try {
+      await recordReview()
+      if (approved) {
+        const account = await client.query(
+          `SELECT account.id FROM ministry_accounts account
+           WHERE account.id = $1 AND lower(btrim(account.email)) = $2
+             AND ${existingRequesterEligibility}
+           FOR UPDATE`,
+          [accessRequest.existing_user_id, normalizeEmail(accessRequest.email)]
+        )
+        if (!account.rowCount) {
+          throw Object.assign(new Error("The requester’s account changed. Reload the request and try again."), { status: 409 })
+        }
+        const membership = await client.query(
+          `INSERT INTO ministry_members AS membership (
+             ministry_id, user_id, level, status, can_serve, joined_at, updated_at
+           ) VALUES ($1, $2, 'member', 'active', true, now(), now())
+           ON CONFLICT (ministry_id, user_id) DO UPDATE SET
+             level = 'member', status = 'active', can_serve = true,
+             joined_at = now(), updated_at = now()
+           WHERE membership.status <> 'active'
+           RETURNING id`,
+          [approvalMinistryId, accessRequest.existing_user_id]
+        )
+        if (membership.rowCount) {
+          await addAutomaticGroupsForMembership(client, approvalMinistryId, accessRequest.existing_user_id, actor.id)
+          await restoreMinistryLeaveAssignments(client, accessRequest.existing_user_id, approvalMinistryId)
+        }
+      }
+      await client.query("COMMIT")
+    } catch (error) {
+      await client.query("ROLLBACK")
+      throw error
+    }
+
+    const ministryName = approved
+      ? invitationMinistries.find((ministry) => ministry.id === approvalMinistryId)?.name
+      : accessRequest.requested_ministry_name
+    const message = approved ? "Access request approved and membership activated" : "Access request declined"
+    try {
+      await sendMinistryAccessDecisionEmail({ email: accessRequest.email, ministryName, approved })
+      return jsonResponse(200, { success: true, message: `${message}. Decision emailed.` })
+    } catch (error) {
+      console.error("Unable to email the Ministry access decision:", error?.code || error?.name)
+      return jsonResponse(200, { success: true, message: `${message}. The decision email could not be sent.` })
+    }
   }
 
   if (["create_group", "update_group", "archive_group", "reorder_groups"].includes(action)) {
@@ -2758,6 +2790,7 @@ const handler = async (event) => {
           ministryId: request.source_ministry_id || request.ministry_id,
           ministryName: request.requested_ministry_name,
           fixedMinistry: Boolean(request.source_ministry_id),
+          hasExistingAccount: Boolean(request.existing_user_id),
           ministries: request.source_ministry_id
             ? managed.filter((ministry) => ministry.id === request.source_ministry_id)
             : request.event_ministry_ids?.length

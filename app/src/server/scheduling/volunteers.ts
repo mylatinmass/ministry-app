@@ -4,6 +4,7 @@ import { json } from "../request"
 
 const CODE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const TASK_ID_PATTERN = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const ACTIVE_ASSIGNMENT_STATUSES = [
   "interested",
   "pending",
@@ -126,7 +127,7 @@ const createVolunteerSignup = async (
   body: any,
 ) => {
   const code = normalizeCode(body.code)
-  const responsibilityId = cleanText(body.responsibilityId, 100)
+  const submittedIds = body.responsibilityIds ?? [body.responsibilityId]
   const name = cleanText(body.name, 200)
   const email = cleanText(body.email, 320).toLowerCase()
   const phone = cleanText(body.phone, 50)
@@ -145,6 +146,11 @@ const createVolunteerSignup = async (
       status: 404,
     })
   }
+  if (!Array.isArray(submittedIds) || !submittedIds.length ||
+      submittedIds.some((id) => typeof id !== "string" || !TASK_ID_PATTERN.test(id.trim().toLowerCase()))) {
+    throw Object.assign(new Error("Select at least one volunteer task"), { status: 400 })
+  }
+  const responsibilityIds = [...new Set<string>(submittedIds.map((id: string) => id.trim().toLowerCase()))]
   if (!name) throw Object.assign(new Error("Name is required"), { status: 400 })
   if (!email && !phone) {
     throw Object.assign(new Error("Enter an email address or a phone number"), { status: 400 })
@@ -190,54 +196,46 @@ const createVolunteerSignup = async (
     `
       SELECT id, name, quantity_needed, unlimited_capacity, approval_required
       FROM event_responsibilities
-      WHERE id = $1
+      WHERE id = ANY($1::UUID[])
         AND event_id = $2
         AND status <> 'cancelled'
         AND is_public_assignment = true
-      LIMIT 1
+      ORDER BY id
       FOR UPDATE
     `,
-    [responsibilityId, event.id],
+    [responsibilityIds, event.id],
   )
-  const responsibility = responsibilityResult.rows[0]
-  if (!responsibility) {
-    throw Object.assign(new Error("This volunteer assignment is unavailable"), {
+  if (responsibilityResult.rows.length !== responsibilityIds.length) {
+    throw Object.assign(new Error("A selected volunteer task is no longer available"), {
       status: 404,
     })
   }
 
   const coverageResult = await client.query(
     `
-      SELECT COALESCE(sum(quantity), 0)::INT AS assigned_quantity
+      SELECT responsibility_id,
+        (COALESCE(sum(quantity) FILTER (WHERE status = ANY($2::TEXT[])), 0))::INT AS assigned_quantity,
+        bool_or(
+          ($3 <> '' AND lower(btrim(volunteer_email)) = $3)
+          OR ($4 <> '' AND regexp_replace(volunteer_phone, '[^0-9]', '', 'g') = $4)
+        ) AS already_signed_up
       FROM responsibility_assignments
-      WHERE responsibility_id = $1
-        AND status = ANY($2)
+      WHERE responsibility_id = ANY($1::UUID[])
+      GROUP BY responsibility_id
     `,
-    [responsibility.id, ACTIVE_ASSIGNMENT_STATUSES],
+    [responsibilityIds, ACTIVE_ASSIGNMENT_STATUSES, email, phoneDigits],
   )
-  if (
-    !responsibility.unlimited_capacity &&
-    Number(coverageResult.rows[0].assigned_quantity) >=
-    Number(responsibility.quantity_needed)
-  ) {
-    throw Object.assign(new Error("That volunteer assignment was just filled"), {
-      status: 409,
-    })
-  }
-
-  const status = responsibility.approval_required ? "pending" : "confirmed"
-  const duplicate = await client.query(
-    `SELECT 1 FROM responsibility_assignments
-     WHERE responsibility_id = $1
-       AND (
-         ($2 <> '' AND lower(btrim(volunteer_email)) = $2)
-         OR ($3 <> '' AND regexp_replace(volunteer_phone, '[^0-9]', '', 'g') = $3)
-       )
-     LIMIT 1`,
-    [responsibility.id, email, phoneDigits],
-  )
-  if (duplicate.rowCount) {
-    throw Object.assign(new Error("This contact is already signed up for that assignment"), { status: 409 })
+  const coverageById = new Map(coverageResult.rows.map((row) => [row.responsibility_id, row]))
+  const tasksById = new Map(responsibilityResult.rows.map((row) => [row.id, row]))
+  const tasks = responsibilityIds.map((id) => tasksById.get(id)!)
+  for (const task of tasks) {
+    const coverage = coverageById.get(task.id)
+    if (coverage?.already_signed_up) {
+      throw Object.assign(new Error(`You are already signed up for ${task.name}`), { status: 409 })
+    }
+    if (!task.unlimited_capacity && Number(coverage?.assigned_quantity || 0) >= Number(task.quantity_needed)) {
+      throw Object.assign(new Error(`${task.name} is full. Remove it from your selection and try again.`), { status: 409 })
+    }
   }
   try {
     await client.query(
@@ -259,23 +257,23 @@ const createVolunteerSignup = async (
           volunteer_sms_consent_at,
           volunteer_signup_terms_at
         )
-        VALUES (
-          $1, $2, $3, $4, $5, 1, $6, $7, 'public_link',
-          $8, $9,
-          CASE WHEN $7 = 'confirmed' THEN now() ELSE NULL END,
-          CASE WHEN $8 THEN now() ELSE NULL END,
-          CASE WHEN $9 THEN now() ELSE NULL END,
+        SELECT
+          task.event_id, task.id, $2, $3, $4, 1, $5,
+          CASE WHEN task.approval_required THEN 'pending' ELSE 'confirmed' END,
+          'public_link', $6, $7,
+          CASE WHEN NOT task.approval_required THEN now() ELSE NULL END,
+          CASE WHEN $6 THEN now() ELSE NULL END,
+          CASE WHEN $7 THEN now() ELSE NULL END,
           now()
-        )
+        FROM event_responsibilities task
+        WHERE task.id = ANY($1::UUID[])
       `,
       [
-        event.id,
-        responsibility.id,
+        responsibilityIds,
         name,
         email || null,
         phone || null,
         notes,
-        status,
         emailConsent,
         smsConsent,
       ],
@@ -304,19 +302,22 @@ const createVolunteerSignup = async (
             ELSE 'open'
           END,
           updated_at = now()
-      WHERE responsibility.id = $1
+      WHERE responsibility.id = ANY($1::UUID[])
     `,
-    [responsibility.id, ACTIVE_ASSIGNMENT_STATUSES],
+    [responsibilityIds, ACTIVE_ASSIGNMENT_STATUSES],
   )
 
+  const confirmed = tasks.filter((task) => !task.approval_required).map((task) => task.name)
+  const pending = tasks.filter((task) => task.approval_required).map((task) => task.name)
+  const list = new Intl.ListFormat("en-US")
+  const messages = []
+  if (confirmed.length) messages.push(`You are signed up for ${list.format(confirmed)}.`)
+  if (pending.length) messages.push(`Your ${pending.length === 1 ? "request" : "requests"} for ${list.format(pending)} ${pending.length === 1 ? "was" : "were"} submitted for approval.`)
   return {
-    message:
-      status === "confirmed"
-        ? `You are signed up for ${responsibility.name}`
-        : `Your request for ${responsibility.name} was submitted for approval`,
-    status,
+    message: messages.join(" "),
+    status: pending.length ? "pending" : "confirmed",
     eventTitle: event.title,
-    responsibilityName: responsibility.name,
+    responsibilityName: tasks.length === 1 ? tasks[0].name : undefined,
   }
 }
 

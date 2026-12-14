@@ -4,13 +4,10 @@ import Seo from "../components/Seo"
 import getFunctionEndpoint from "../utils/getFunctionEndpoint"
 
 const initialForm = {
-  responsibilityId: "",
+  responsibilityIds: [],
   name: "",
   email: "",
   phone: "",
-  emailConsent: true,
-  smsConsent: false,
-  termsAccepted: false,
   website: "",
 }
 
@@ -43,7 +40,7 @@ const VolunteerSignupApp = ({ code }) => {
         setEvent(result)
         setForm({
           ...initialForm,
-          responsibilityId: result.responsibilities.length === 1 ? result.responsibilities[0].id : "",
+          responsibilityIds: result.responsibilities.length === 1 ? [result.responsibilities[0].id] : [],
         })
         setStatus("ready")
       } catch (error) {
@@ -59,27 +56,20 @@ const VolunteerSignupApp = ({ code }) => {
   }, [code])
 
   const updateField = (event) => {
-    const { name, type, checked, value } = event.target
-    setForm((current) => ({
-      ...current,
-      [name]: type === "checkbox" ? checked : value,
-    }))
+    const { name, value } = event.target
+    setForm((current) => ({ ...current, [name]: value }))
   }
 
   const submit = async (submitEvent) => {
     submitEvent.preventDefault()
-    if (!form.email.trim() && !form.phone.trim()) {
-      setFeedback("Enter an email address or a phone number.")
-      setStatus("error-submit")
-      return
-    }
+    if (!form.responsibilityIds.length || status === "submitting") return
     setStatus("submitting")
     setFeedback("")
     try {
       const response = await fetch(getFunctionEndpoint("volunteer-signup"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, ...form }),
+        body: JSON.stringify({ code, ...form, termsAccepted: true }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.message || "Unable to sign up")
@@ -90,10 +80,6 @@ const VolunteerSignupApp = ({ code }) => {
       setStatus("error-submit")
     }
   }
-
-  const selectedAssignment = event?.responsibilities.find(
-    (responsibility) => responsibility.id === form.responsibilityId,
-  )
 
   return (
     <Layout robots="noindex,nofollow">
@@ -123,55 +109,60 @@ const VolunteerSignupApp = ({ code }) => {
                 </div>
               </div>
             ) : event.responsibilities.length ? (
-              <div className="p-6 sm:p-9">
-                <div>
-                  <h2 className="century-font text-2xl text-gray-950">Choose an available assignment</h2>
-                  <p className="mt-1 text-sm text-gray-500">Select the job you would like to volunteer for. Your contact form will appear after you choose.</p>
-                  <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <form onSubmit={submit} className="p-6 sm:p-9">
+                <fieldset disabled={status === "submitting"}>
+                  <legend className="century-font text-2xl text-gray-950">Choose your tasks</legend>
+                  <p className="mt-1 text-sm text-gray-600">Select as many tasks as you’d like.</p>
+                  <div className="mt-4 divide-y divide-gray-100 rounded-xl border border-gray-200">
                     {event.responsibilities.map((responsibility) => {
-                      const selected = form.responsibilityId === responsibility.id
+                      const selected = form.responsibilityIds.includes(responsibility.id)
                       return (
-                        <button
+                        <label
                           key={responsibility.id}
-                          type="button"
-                          onClick={() => setForm((current) => ({ ...current, responsibilityId: responsibility.id }))}
-                          className={`rounded-xl border p-4 text-left transition ${selected ? "border-[#896542] bg-[#fbf8f4] ring-2 ring-[#d8c7b8]" : "border-gray-200 bg-white hover:border-[#C1A387]"}`}
+                          className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3"
                         >
-                          <span className="block font-semibold text-gray-900">{responsibility.name}</span>
-                          {responsibility.description && <span className="mt-1 block text-sm leading-relaxed text-gray-500">{responsibility.description}</span>}
-                          <span className="mt-3 block text-sm font-semibold text-[#896542]">{responsibility.unlimitedCapacity ? "Unlimited openings" : `${responsibility.availableSlots} ${responsibility.availableSlots === 1 ? "opening" : "openings"}`}</span>
-                        </button>
+                          <span className="min-w-0">
+                            <span className="block font-semibold text-gray-900">{responsibility.name}</span>
+                            {responsibility.description && <span className="mt-1 block text-sm text-gray-600">{responsibility.description}</span>}
+                            {!responsibility.unlimitedCapacity && <span className="mt-1 block text-sm text-gray-600">{responsibility.availableSlots} {responsibility.availableSlots === 1 ? "spot" : "spots"} left</span>}
+                          </span>
+                          <span className="relative flex min-h-11 shrink-0 items-center">
+                            <input
+                              type="checkbox"
+                              role="switch"
+                              aria-label={responsibility.name}
+                              checked={selected}
+                              onChange={(change) => {
+                                const checked = change.target.checked
+                                setForm((current) => ({
+                                  ...current,
+                                  responsibilityIds: checked
+                                    ? [...current.responsibilityIds, responsibility.id]
+                                    : current.responsibilityIds.filter((id) => id !== responsibility.id),
+                                }))
+                              }}
+                              className="peer sr-only"
+                            />
+                            <span aria-hidden="true" className="h-6 w-11 rounded-full bg-gray-300 transition-colors peer-checked:bg-[#9b6034] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#896542]" />
+                            <span aria-hidden="true" className="pointer-events-none absolute left-0.5 size-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
+                          </span>
+                        </label>
                       )
                     })}
                   </div>
-                </div>
-
-                {selectedAssignment && (
-                  <form onSubmit={submit} className="mt-8 space-y-5 border-t border-gray-100 pt-7">
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#fbf8f4] p-4">
-                      <div><p className="text-xs font-semibold uppercase tracking-wider text-[#896542]">Your assignment</p><p className="mt-1 font-semibold text-gray-900">{selectedAssignment.name}</p></div>
-                      {event.responsibilities.length > 1 && (
-                        <button type="button" onClick={() => setForm((current) => ({ ...current, responsibilityId: "" }))} className="text-sm font-semibold text-[#6f4f34] underline">Choose a different assignment</button>
-                      )}
-                    </div>
-                <label className="block text-sm font-semibold text-gray-700">Full name<input name="name" value={form.name} onChange={updateField} required autoComplete="name" maxLength={200} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
-                <p className="text-sm text-gray-600">Enter your email address or phone number so the organizer can contact you about this event.</p>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="text-sm font-semibold text-gray-700">Email<input name="email" type="email" value={form.email} onChange={updateField} autoComplete="email" className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
-                  <label className="text-sm font-semibold text-gray-700">Phone<input name="phone" type="tel" value={form.phone} onChange={updateField} autoComplete="tel" maxLength={50} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
-                </div>
-                <fieldset className="rounded-xl border border-gray-100 p-4">
-                  <legend className="px-2 text-sm font-semibold text-gray-700">Event updates</legend>
-                  <label className="flex gap-3 text-sm text-gray-600"><input name="emailConsent" type="checkbox" checked={form.emailConsent} onChange={updateField} className="mt-0.5 size-4 accent-[#896542]" /><span>Email me information and changes about this volunteer assignment.</span></label>
-                  <label className="mt-3 flex gap-3 text-sm text-gray-600"><input name="smsConsent" type="checkbox" checked={form.smsConsent} onChange={updateField} className="mt-0.5 size-4 accent-[#896542]" /><span>Text me information and changes about this volunteer assignment when SMS is available.</span></label>
                 </fieldset>
-                <label className="flex gap-3 text-sm text-gray-600"><input name="termsAccepted" type="checkbox" checked={form.termsAccepted} onChange={updateField} required className="mt-0.5 size-4 accent-[#896542]" /><span>I agree to share my contact information with the organizer for this event.</span></label>
+                <fieldset disabled={status === "submitting"} className="mt-6 space-y-4">
+                  <label className="block text-sm font-semibold text-gray-700">Full name<input name="name" value={form.name} onChange={updateField} required autoComplete="name" maxLength={200} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="text-sm font-semibold text-gray-700">Phone<input name="phone" type="tel" value={form.phone} onChange={updateField} required autoComplete="tel" maxLength={50} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
+                    <label className="text-sm font-semibold text-gray-700">Email <span className="font-normal">(optional)</span><input name="email" type="email" value={form.email} onChange={updateField} autoComplete="email" maxLength={320} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
+                  </div>
+                </fieldset>
                 <label className="absolute -left-[10000px]" aria-hidden="true">Website<input name="website" value={form.website} onChange={updateField} tabIndex={-1} autoComplete="off" /></label>
-                <button type="submit" disabled={status === "submitting"} className="w-full rounded-xl bg-[#896542] px-5 py-3 font-semibold text-white disabled:opacity-60">{status === "submitting" ? "Submitting..." : "Sign up to volunteer"}</button>
-                {status === "error-submit" && <p role="alert" className="text-center text-sm text-red-700">{feedback}</p>}
-                  </form>
-                )}
-              </div>
+                <p className="mt-5 text-sm text-gray-600">By volunteering, you agree to share your contact information with the event organizer.</p>
+                <button type="submit" disabled={status === "submitting" || !form.responsibilityIds.length} className="mt-3 w-full rounded-xl bg-[#896542] px-5 py-3 font-semibold uppercase text-white disabled:opacity-60">{status === "submitting" ? "Submitting…" : "Volunteer"}</button>
+                {status === "error-submit" && <p role="alert" className="mt-3 text-center text-sm text-red-700">{feedback}</p>}
+              </form>
             ) : (
               <p className="p-8 text-center text-gray-600">All volunteer assignments for this event are currently filled.</p>
             )}

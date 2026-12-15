@@ -1,3 +1,4 @@
+import useVolunteerToggles from "../components/ministry/useVolunteerToggles"
 import VolunteerEventInfo from "../components/ministry/VolunteerEventInfo"
 import * as React from "react"
 import Layout from "../components/Layout"
@@ -23,30 +24,34 @@ const VolunteerSignupApp = ({ code }) => {
     const token = window.sessionStorage.getItem(MINISTRY_SESSION_KEY)
     return token ? { Authorization: `Bearer ${token}` } : {}
   }
-  const toggleMemberTask = async (task) => {
-    setStatus("submitting")
-    setFeedback("")
-    try {
+  const { toggle: toggleMemberTask, optimistic } = useVolunteerToggles(
+    code,
+    async (task, selected) => {
+      setFeedback("")
       const response = await fetch(getFunctionEndpoint("volunteer-signup"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json", ...signupHeaders() },
-        body: JSON.stringify({ code, responsibilityId: task.id, selected: !task.selected }),
+        body: JSON.stringify({ code, responsibilityId: task.id, selected }),
       })
       const result = await response.json()
-      if (!response.ok) throw new Error(result.message)
+      if (!response.ok) throw new Error(result.message || "Unable to update signup")
+      if (selected && task.approvalRequired) setFeedback(result.message)
+    },
+    async () => {
       const url = new URL(getFunctionEndpoint("volunteer-signup"), window.location.origin)
       url.searchParams.set("code", code)
       const refreshed = await fetch(url, { headers: signupHeaders() })
       if (!refreshed.ok) throw new Error("Unable to refresh volunteer tasks")
       setEvent(await refreshed.json())
-      setFeedback(result.message)
-      setStatus("ready")
       window.dispatchEvent(new Event("ministry-events-updated"))
-    } catch (error) {
-      setFeedback(error.message)
-      setStatus("error-submit")
-    }
-  }
+    },
+    (error) => {
+      if (error) {
+        setFeedback(error)
+        setStatus("error-submit")
+      }
+    },
+  )
 
   React.useEffect(() => {
     let active = true
@@ -132,9 +137,14 @@ const VolunteerSignupApp = ({ code }) => {
               <form onSubmit={submit} className="p-6 sm:p-9">
                 {event.signedIn ? (
                   <>
-                    <h2 className="century-font text-2xl text-gray-950">Choose your tasks</h2>
-                    <p className="mt-1 text-sm text-gray-600">Your profile information is used automatically. Toggle tasks to volunteer or withdraw.</p>
-                    <VolunteerTaskList tasks={event.responsibilities.map((task) => ({ ...task, disabled: task.disabled || (!task.selected && !task.unlimitedCapacity && task.availableSlots === 0) }))} onToggle={toggleMemberTask} disabled={status === "submitting"} />
+                    <VolunteerTaskList
+                      roster={event.responsibilities}
+                      tasks={event.responsibilities.map((task) => optimistic({
+                        ...task,
+                        disabled: task.disabled || (!task.selected && !task.unlimitedCapacity && task.availableSlots === 0),
+                      }))}
+                      onToggle={toggleMemberTask}
+                    />
                     {feedback && <p role={status === "error-submit" ? "alert" : "status"} className="mt-3 text-sm">{feedback}</p>}
                   </>
                 ) : <>

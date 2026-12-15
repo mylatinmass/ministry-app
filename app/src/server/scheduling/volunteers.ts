@@ -70,6 +70,13 @@ const loadPublicEvent = async (
         responsibility.unlimited_capacity,
         responsibility.approval_required,
         responsibility.relative_start_minutes,
+        CASE WHEN $3::uuid IS NOT NULL THEN
+          array_agg(COALESCE(NULLIF(trim(concat_ws(' ', member.first_name, member.last_name)), ''), assignment.volunteer_name)
+            ORDER BY member.last_name, member.first_name, assignment.volunteer_name)
+            FILTER (WHERE assignment.status = ANY($2))
+        END AS names,
+        bool_or(assignment.user_id = $3 AND assignment.status = ANY($2)) AS selected,
+        bool_or(assignment.user_id = $3 AND assignment.status = ANY($2) AND assignment.signup_source = 'member_signup') AS releasable,
         COALESCE(sum(
           CASE
             WHEN assignment.status = ANY($2) THEN assignment.quantity
@@ -79,6 +86,7 @@ const loadPublicEvent = async (
       FROM event_responsibilities responsibility
       LEFT JOIN responsibility_assignments assignment
         ON assignment.responsibility_id = responsibility.id
+      LEFT JOIN ministry_accounts member ON member.id = assignment.user_id
       WHERE responsibility.event_id = $1
         AND responsibility.status <> 'cancelled'
         AND responsibility.is_public_assignment = true
@@ -94,7 +102,7 @@ const loadPublicEvent = async (
         responsibility.sort_order
       ORDER BY responsibility.sort_order, lower(responsibility.name)
     `,
-    [event.id, ACTIVE_ASSIGNMENT_STATUSES],
+    [event.id, ACTIVE_ASSIGNMENT_STATUSES, context?.user.id ?? null],
   )
 
   return {
@@ -112,6 +120,11 @@ const loadPublicEvent = async (
     responsibilities: responsibilityResult.rows
       .map((responsibility) => ({
         id: responsibility.id,
+        ...(context ? {
+          names: (responsibility.names || []).filter(Boolean),
+          selected: Boolean(responsibility.selected),
+          disabled: Boolean(responsibility.selected && !responsibility.releasable),
+        } : {}),
         name: responsibility.name,
         description: responsibility.description || "",
         responsibilityType: responsibility.responsibility_type,
@@ -128,7 +141,7 @@ const loadPublicEvent = async (
       }))
       .filter(
         (responsibility) =>
-          responsibility.unlimitedCapacity ||
+          Boolean(context) || responsibility.unlimitedCapacity ||
           (responsibility.availableSlots ?? 0) > 0,
       ),
   }
@@ -348,13 +361,6 @@ export const handleVolunteerSignup = async (request: Request) => {
       const url = new URL(request.url)
       const code = normalizeCode(url.searchParams.get("code"))
       const event = await loadPublicEvent(client, code, context)
-      if (event && context) {
-        const assignments = await client.query(`SELECT responsibility_id, signup_source FROM responsibility_assignments WHERE event_id = $1 AND user_id = $2 AND status NOT IN ('declined', 'cancelled')`, [event.id, context.user.id])
-        const selectedIds = new Set(assignments.rows.map((row) => row.responsibility_id))
-        const releasableIds = new Set(assignments.rows.filter((row) => row.signup_source === "member_signup").map((row) => row.responsibility_id))
-        const tasks = await client.query(`SELECT id, name, description, unlimited_capacity, quantity_needed, (SELECT COALESCE(sum(quantity), 0)::INT FROM responsibility_assignments WHERE responsibility_id = task.id AND status IN ('interested', 'pending', 'assigned', 'confirmed', 'change_requested', 'completed')) AS assigned_quantity FROM event_responsibilities task WHERE event_id = $1 AND is_public_assignment = true AND status <> 'cancelled' ORDER BY sort_order, lower(name)`, [event.id])
-        event.responsibilities = tasks.rows.map((task) => ({ id: task.id, name: task.name, description: task.description || "", unlimitedCapacity: task.unlimited_capacity, availableSlots: Math.max(0, Number(task.quantity_needed) - Number(task.assigned_quantity)), selected: selectedIds.has(task.id), disabled: selectedIds.has(task.id) && !releasableIds.has(task.id) })) as any
-      }
       return event
         ? json(event)
         : json({ message: "This volunteer signup is closed or unavailable" }, 404)

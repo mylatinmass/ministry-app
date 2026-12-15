@@ -1,22 +1,67 @@
 import * as React from "react"
+import { ChevronDownIcon, EyeIcon, XMarkIcon } from "@heroicons/react/24/outline"
 
-export default function VolunteerTaskList({ tasks, onToggle, disabled = false }) {
+function Names({ task }) {
+  return task.names?.length ? (
+    <ul className="space-y-1 text-sm font-medium text-[#896542]">
+      {task.names.map((name, index) => <li key={index}>{name}</li>)}
+    </ul>
+  ) : <p className="text-sm text-gray-500">No volunteers yet</p>
+}
+
+export default function VolunteerTaskList({ tasks, onToggle, disabled = false, roster }) {
+  const dialog = React.useRef(null)
+  const [expanded, setExpanded] = React.useState({})
+  const titleId = React.useId()
   return (
-    <div className="mt-4 divide-y divide-gray-100 rounded-xl border border-gray-200">
-      {tasks.map((task) => (
-        <label key={task.id} className="flex items-center justify-between gap-4 px-4 py-3">
-          <span className="min-w-0">
-            <span className="block font-semibold text-gray-900">{task.name}</span>
-            {task.description && <span className="mt-1 block text-sm text-gray-600">{task.description}</span>}
-            {!task.unlimitedCapacity && <span className="mt-1 block text-sm text-gray-600">{task.availableSlots} {task.availableSlots === 1 ? "spot" : "spots"} left</span>}
-          </span>
-          <span className="relative flex min-h-11 shrink-0 items-center">
-            <input type="checkbox" role="switch" aria-label={task.name} checked={Boolean(task.selected)} disabled={disabled || task.disabled} onChange={() => onToggle(task)} className="peer sr-only" />
-            <span aria-hidden="true" className="h-6 w-11 rounded-full bg-gray-300 transition-colors peer-checked:bg-[#9b6034] peer-disabled:opacity-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#896542]" />
-            <span aria-hidden="true" className="pointer-events-none absolute left-0.5 size-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
-          </span>
-        </label>
-      ))}
-    </div>
+    <>
+      {roster && (
+        <div className="mt-6 flex items-center justify-between">
+          <h2 className="text-xl font-semibold text-gray-900">Choose your tasks</h2>
+          <button type="button" aria-label="View all volunteers" title="View all volunteers" aria-haspopup="dialog"
+            onClick={() => dialog.current.showModal()} className="rounded-lg p-3 text-[#896542] hover:bg-orange-50">
+            <EyeIcon className="size-6" />
+          </button>
+          <dialog ref={dialog} onKeyDown={(event) => event.stopPropagation()} aria-labelledby={titleId} className="m-auto max-h-[80dvh] w-11/12 max-w-lg overflow-y-auto rounded-2xl bg-white px-6 pb-4 shadow-xl backdrop:bg-black/40">
+            <div className="sticky top-0 flex items-center justify-between border-b border-gray-100 bg-white py-3">
+              <h2 id={titleId} className="text-xl font-semibold text-gray-900">Volunteers by task</h2>
+              <button type="button" aria-label="Close volunteer list" className="p-3 text-gray-600" onClick={() => dialog.current.close()}><XMarkIcon className="size-5" /></button>
+            </div>
+            {roster.map((task) => (
+              <section key={task.id} className="space-y-1 border-b border-gray-100 py-3 last:border-0">
+                <h3 className={task.names.length ? "font-semibold text-[#6f4f34]" : "font-semibold text-gray-500"}>{task.name}</h3>
+                <Names task={task} />
+              </section>
+            ))}
+          </dialog>
+        </div>
+      )}
+      <div className="mt-4 divide-y divide-gray-100 rounded-xl border border-gray-200">
+        {tasks.map((task) => (
+          <div key={task.id} className="px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                {roster ? (
+                  <button type="button" aria-expanded={!!expanded[task.id]}
+                    onClick={() => setExpanded((prev) => ({ ...prev, [task.id]: !prev[task.id] }))}
+                    className={`flex w-full items-center gap-2 py-1 text-left font-semibold ${task.names.length ? "text-[#6f4f34]" : "text-gray-500"}`}>
+                    {task.name}
+                    <ChevronDownIcon className={`size-4 shrink-0 transition-transform ${expanded[task.id] ? "rotate-180" : ""}`} />
+                  </button>
+                ) : <span className="block font-semibold text-gray-900">{task.name}</span>}
+                {task.description && <span className="mt-1 block text-sm text-gray-600">{task.description}</span>}
+                {!task.unlimitedCapacity && <span className="mt-1 block text-sm text-gray-600">{task.availableSlots} {task.availableSlots === 1 ? "spot" : "spots"} left</span>}
+              </div>
+              <label className="relative flex min-h-11 shrink-0 cursor-pointer items-center">
+                <input type="checkbox" role="switch" aria-label={task.name} checked={Boolean(task.selected)} disabled={disabled || task.disabled} onChange={() => onToggle(task)} className="peer sr-only" />
+                <span aria-hidden="true" className="h-6 w-11 rounded-full bg-gray-300 transition-colors peer-checked:bg-orange-500 peer-disabled:opacity-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-orange-600" />
+                <span aria-hidden="true" className="pointer-events-none absolute left-0.5 size-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
+              </label>
+            </div>
+            {roster && expanded[task.id] && <div className="mt-2 border-l-2 border-gray-200 pl-3"><Names task={task} /></div>}
+          </div>
+        ))}
+      </div>
+    </>
   )
 }

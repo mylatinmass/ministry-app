@@ -1,3 +1,4 @@
+import EventNotesField from "./EventNotesField"
 import * as React from "react"
 import {
   ClipboardDocumentIcon,
@@ -18,6 +19,7 @@ const initialForm = () => ({
   title: "",
   description: "",
   location: "",
+  notes: "",
   startTime: "",
   endTime: "",
   signupCode: "",
@@ -169,6 +171,7 @@ const VolunteerEvents = ({ creating = false, onBack }) => {
           <label className="text-sm font-semibold text-gray-700">Starts<input required type="datetime-local" value={form.startTime} onChange={(event) => setForm((current) => ({ ...current, startTime: event.target.value }))} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
           <label className="text-sm font-semibold text-gray-700">Ends<input required type="datetime-local" value={form.endTime} onChange={(event) => setForm((current) => ({ ...current, endTime: event.target.value }))} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
           <label className="text-sm font-semibold text-gray-700">Location <span className="font-normal text-gray-400">(optional)</span><input maxLength={500} value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
+          <EventNotesField value={form.notes} onChange={(notes) => setForm((current) => ({ ...current, notes }))} />
           <label className="text-sm font-semibold text-gray-700">Public URL<input required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="parish-picnic-2026" value={form.signupCode} onChange={(event) => setForm((current) => ({ ...current, signupCode: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-") }))} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /><span className="mt-1 block font-normal text-gray-400">ministry.mylatinmass.com/volunteer/{form.signupCode || "your-link"}</span></label>
           <label className="text-sm font-semibold text-gray-700 sm:col-span-2">Description <span className="font-normal text-gray-400">(optional)</span><textarea rows={3} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} className="mt-2 w-full rounded-xl border border-gray-200 p-3 font-normal" /></label>
         </div>

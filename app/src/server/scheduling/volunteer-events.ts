@@ -223,15 +223,15 @@ const createEvent = async (
         signup_code,
         signup_open,
         status,
-        created_by
+        created_by, public_notes
       )
       VALUES (
         NULL, NULL, NULL, $1, $2, $3, $4, $5,
-        'volunteers', $6, true, 'published', $7
+        'volunteers', $6, true, 'published', $7, $8
       )
       RETURNING id
     `,
-    [title, description, location, start, end, code, context.user.id],
+    [title, description, location, start, end, code, context.user.id, cleanText(body.notes, 2000) || null],
   )
   const eventId = eventResult.rows[0].id
 

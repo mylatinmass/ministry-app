@@ -2184,6 +2184,7 @@ const createEventFromStructure = async (
     title,
     description,
     location,
+    notes,
     start,
     end,
     status,
@@ -2229,7 +2230,7 @@ const createEventFromStructure = async (
         conflict_override_reason,
         conflict_override_by,
         conflict_override_at,
-        created_by
+        created_by, public_notes
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
@@ -2238,7 +2239,7 @@ const createEventFromStructure = async (
         $18, $19,
         CASE WHEN $18 THEN $20 ELSE NULL END,
         CASE WHEN $18 THEN now() ELSE NULL END,
-        $20
+        $20, $21
       )
       RETURNING id
     `,
@@ -2263,6 +2264,7 @@ const createEventFromStructure = async (
       Boolean(conflictOverride),
       conflictOverrideReason || null,
       context.user.id,
+      visibility === "private" ? null : cleanText(notes, 2000) || null,
     ],
   )
   const eventId = eventResult.rows[0].id
@@ -2402,6 +2404,7 @@ const loadEventList = async (
         event.template_version,
         event.title,
         event.description,
+        event.public_notes,
         event.location,
         event.start_time,
         event.end_time,
@@ -2484,6 +2487,7 @@ const loadEventList = async (
     if (!privacy.canSeeEvent) return null
     return {
       ...event,
+      public_notes: event.visibility === "private" ? null : event.public_notes,
       description:
         event.visibility === "private" && !privacy.canSeeProtectedDetails
           ? null
@@ -3981,6 +3985,7 @@ export const createEvents = async (
         title,
         description,
         location,
+        notes: body.notes,
         start: occurrenceStart,
         end: occurrenceEnd,
         status,
@@ -4459,6 +4464,7 @@ const cloneEvent = async (
           : cleanText(body.description),
       location:
         body.location === undefined ? source.location : cleanText(body.location),
+      notes: body.notes === undefined ? source.public_notes : body.notes,
       start: copy.start,
       end: copy.end,
       visibility: source.visibility || "public",
@@ -6109,6 +6115,28 @@ export const updateEvent = async (
   }
 
   if (body.action === "save_assignments") {
+    const hasNotes = Object.hasOwn(body, "notes")
+    if (hasNotes) {
+      await requireMinistryAccess(client, context.user, event.ministry_id, true)
+      if (event.visibility === "private" || ["cancelled", "completed", "archived"].includes(event.status)) {
+        throw Object.assign(new Error("Notes cannot be changed for this event"), { status: 409 })
+      }
+      if (typeof body.notes !== "string" || body.notes.length > 2000) {
+        throw Object.assign(new Error("Enter up to 2,000 characters for notes"), { status: 400 })
+      }
+      const notes = cleanText(body.notes, 2000) || null
+      if (notes !== event.public_notes) {
+        await client.query(
+          "UPDATE events SET public_notes = $2, version = version + 1, updated_at = now() WHERE id = $1",
+          [event.id, notes],
+        )
+        await writeSchedulingAudit(client, context, {
+          action: "event.notes_updated", entityType: "event", entityId: event.id,
+          ministryId: event.ministry_id,
+          beforeData: { notes: event.public_notes }, afterData: { notes },
+        })
+      }
+    }
     const hasTitle = Object.hasOwn(body, "title")
     const title = hasTitle ? cleanText(body.title, 250) : event.title
     if (hasTitle) {
@@ -6134,7 +6162,7 @@ export const updateEvent = async (
         })
       }
     }
-    if (hasTitle && Array.isArray(body.slots) && body.slots.length === 0) {
+    if ((hasTitle || hasNotes) && Array.isArray(body.slots) && body.slots.length === 0) {
       return { message: "Changes saved", eventIds: [event.id] }
     }
     const result = await saveEventAssignments(client, context, event, body)
@@ -6777,6 +6805,7 @@ export const updateEvent = async (
           SET title = $2,
               description = $3,
               location = $4,
+              public_notes = CASE WHEN $8 = 'private' THEN NULL WHEN $16 THEN $17 ELSE public_notes END,
               start_time = $5,
               end_time = $6,
               participation_type = $7,
@@ -6814,6 +6843,7 @@ export const updateEvent = async (
           allConflicts.length > 0 && conflictOverride,
           conflictOverrideReason,
           context.user.id,
+          Object.hasOwn(body, "notes"), cleanText(body.notes, 2000) || null,
         ],
       )
       await replaceEventRooms(
@@ -6917,6 +6947,7 @@ export const updateEvent = async (
       SET title = $2,
           description = $3,
           location = $4,
+          public_notes = CASE WHEN $8 = 'private' THEN NULL WHEN $13 THEN $14 ELSE public_notes END,
           start_time = $5,
           end_time = $6,
           participation_type = $7,
@@ -6947,6 +6978,7 @@ export const updateEvent = async (
       conflicts.length > 0 && conflictOverride,
       conflictOverrideReason,
       context.user.id,
+      Object.hasOwn(body, "notes"), cleanText(body.notes, 2000) || null,
     ],
   )
   await replaceEventRooms(client, eventId, roomIds, context.actor.id)

@@ -1,3 +1,4 @@
+import EventNotesField from "./EventNotesField"
 import * as React from "react"
 import {
   CheckIcon,
@@ -203,7 +204,7 @@ const initialForm = (date = "") => ({
   region: "",
   postalCode: "",
   country: "",
-  venueNotes: "",
+  notes: "",
   participatingMinistryIds: [],
   allMembersSelected: false,
   useTemplatePositions: false,
@@ -232,6 +233,7 @@ const cloneFormForEvent = (event) => ({
   templateId: "",
   title: event.title,
   description: event.description || "",
+  notes: event.public_notes || "",
   location: event.location || "",
   roomIds: event.room_ids || event.rooms?.map((room) => room.id) || [],
   startTime: nextWeekInputValue(event.start_time),
@@ -357,7 +359,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     ? "Our Chapel"
     : [form.venueName, form.address1, form.address2,
         [form.city, form.region, form.postalCode].filter(Boolean).join(" "),
-        form.country, form.venueNotes]
+        form.country]
         .map((value) => value.trim()).filter(Boolean).join(", ")
   const schedulingStartTime = isAllDay ? `${startDate}T00:00` : form.startTime
   const schedulingEndTime = isAllDay
@@ -809,6 +811,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
       originalTemplateId: event.template_id || "",
       title: event.title,
       description: event.description || "",
+      notes: event.public_notes || "",
       location: event.location || "",
       roomIds: event.room_ids || [],
       startTime: toInputValue(event.start_time),
@@ -1570,12 +1573,6 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                       className="mt-1 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" />
                   </label>
                 ))}
-                <label className="text-sm font-semibold text-gray-700 sm:col-span-2">
-                  Venue notes
-                  <textarea value={form.venueNotes} onChange={(event) => updateField("venueNotes", event.target.value)}
-                    placeholder="Parking or arrival instructions" rows={2}
-                    className="mt-1 w-full rounded-xl border border-gray-200 p-3 font-normal" />
-                </label>
               </fieldset>
             )}
             {!isNewEvent && <label className="text-sm font-semibold text-gray-700 sm:col-span-2">
@@ -1588,6 +1585,9 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                 className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-4 font-normal"
               />
             </label>}
+            {form.visibility !== "private" && (
+              <EventNotesField value={form.notes} onChange={(notes) => updateField("notes", notes)} />
+            )}
             {(!isNewEvent || form.venueType === "chapel") && <fieldset className="sm:col-span-2">
               <legend className="text-sm font-semibold text-gray-700">
                 Chapel rooms

@@ -1,3 +1,5 @@
+import EventNotesField from "./EventNotesField"
+import VolunteerEventInfo from "./VolunteerEventInfo"
 import * as React from "react"
 import {
   ArrowLeftIcon,
@@ -109,6 +111,7 @@ const formatDutyTime = (eventStart, offsetMinutes = 0) =>
 const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesResolved }) => {
   const [loadedDetails, setDetails] = React.useState(null)
   const details = loadedDetails?.id === event?.id ? loadedDetails : null
+  const [notesDraft, setNotesDraft] = React.useState(null)
   const [eventNameDraft, setEventNameDraft] = React.useState(null)
   const [rsvpDeadlineDraft, setRsvpDeadlineDraft] = React.useState(null)
   const [isSavingRsvpDeadline, setIsSavingRsvpDeadline] = React.useState(false)
@@ -244,6 +247,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   React.useEffect(() => {
     setResponsibilityForm(null)
     setEventNameDraft(null)
+    setNotesDraft(null)
     setRsvpDeadlineDraft(null)
     setShowFullEvent(false)
     setIsEditingResponsibilities(false)
@@ -363,7 +367,9 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       )
       .map((responsibility) => responsibility.id),
   )
-  const hasUnsavedChanges = eventNameChanged || changedAssignmentResponsibilities.size > 0
+  const canEditNotes = canManageEvent && eventCanChange && displayedEvent.visibility !== "private"
+  const notesChanged = canEditNotes && notesDraft !== null && notesDraft.trim() !== (displayedEvent.public_notes || "")
+  const hasUnsavedChanges = notesChanged || eventNameChanged || changedAssignmentResponsibilities.size > 0
 
   const saveRsvpDeadline = async (submitEvent) => {
     submitEvent.preventDefault()
@@ -821,6 +827,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           body: JSON.stringify({
             action: "save_assignments",
             eventId: displayedEvent.id,
+            ...(notesChanged ? { notes: notesDraft.trim() } : {}),
             ...(eventNameChanged ? { title: newEventName } : {}),
             slots: Object.entries(assignmentSelections)
               .filter(([slotKey]) => changedAssignmentResponsibilities.has(slotKey.split(":")[0]))
@@ -838,6 +845,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       }
       setMessage("Changes saved")
       setEventNameDraft(null)
+      setNotesDraft(null)
       const refreshedDetails = await loadDetails()
       window.dispatchEvent(new Event("ministry-events-updated"))
       if (refreshedDetails) {
@@ -1178,8 +1186,9 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const memberSlots = activeResponsibilities.filter((slot) => slot.isSignupPosition)
   const signupOptions = memberSlots
     .sort((first, second) => Date.parse(first.dutyStartTime) - Date.parse(second.dutyStartTime))
-  const showSignupView = !showFullEvent && (
-    memberSlots.length > 0 || (!details && !errorMessage)
+  const hasSignupSheet = memberSlots.length > 0 || displayedEvent.participation_type === "volunteers"
+  const showSignupView = !(showFullEvent && eventCanChange) && (
+    hasSignupSheet || (!details && !errorMessage)
   )
 
   const publishDraft = async () => {
@@ -1475,7 +1484,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
         <p className="hidden text-xs font-semibold uppercase tracking-[0.14em] text-[#896542] sm:block">
           {ministryName}
         </p>
-        {showFullEvent && memberSlots.length > 0 && (
+        {showFullEvent && eventCanChange && hasSignupSheet && (
           <button type="button" onClick={() => { setShowFullEvent(false); setIsEditingResponsibilities(false); setResponsibilityForm(null) }} className="rounded-lg border border-[#d8c7b8] px-3 py-2 text-sm font-semibold text-[#6f4f34]">
             Volunteer
           </button>
@@ -1497,10 +1506,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
             <h1 id="ministry-event-details-title" className="century-font text-3xl text-gray-950 sm:text-4xl">
               {eventDisplayName}
             </h1>
-            <p className="mt-2 text-sm text-gray-600">
-              {formatDutyTime(displayedEvent.start_time)} – {formatDutyTime(displayedEvent.end_time)}
-            </p>
-            {displayedEvent.location && <p className="mt-2 text-sm text-gray-600">{displayedEvent.location}</p>}
+            <VolunteerEventInfo notes={displayedEvent.public_notes} start={start} end={end} location={displayedEvent.location} roomNames={details?.rooms?.map((room) => room.name).join(", ")} />
             {eventDescription && <p className="mt-4 whitespace-pre-line text-sm text-gray-600">{eventDescription}</p>}
             <h2 className="mt-6 text-xl font-semibold text-gray-900">Choose your tasks</h2>
             <p className="mt-1 text-sm text-gray-600">Your profile information is used automatically. Toggle tasks to volunteer or withdraw.</p>
@@ -1511,12 +1517,9 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
             ) : signupOptions.length ? (
               <VolunteerTaskList tasks={signupOptions.map((slot) => ({ ...slot, selected: slot.slotClaimed, availableSlots: Math.max(0, slot.quantityNeeded - slot.assignedQuantity), disabled: slot.slotClaimed ? !slot.canReleaseSlot : !slot.canClaimSlot }))} onToggle={updateTimeSlot} disabled={Boolean(savingAssignmentId)} />
             ) : <p className="mt-3 text-sm text-gray-600">There are no open slots available for you.</p>}
-            <button type="button" onClick={() => setShowFullEvent(true)} className="mt-6 text-sm font-semibold text-[#6f4f34] underline">
-              View full event
-            </button>
             {eventCanChange && (
-              <button type="button" onClick={() => { setShowFullEvent(true); setIsEditingResponsibilities(true) }} className="ml-4 mt-6 rounded-lg border border-[#d8c7b8] px-4 py-2 text-sm font-semibold text-[#6f4f34]">
-                Edit event
+              <button type="button" onClick={() => { setShowFullEvent(true); setIsEditingResponsibilities(true) }} className="mt-6 rounded-lg border border-[#d8c7b8] px-4 py-2 text-sm font-semibold text-[#6f4f34]">
+                Edit
               </button>
             )}
           </section>
@@ -1583,36 +1586,10 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           </div>
           {renderParticipantMessageComposer("hidden sm:block")}
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-gray-100 py-3 text-sm text-gray-700">
-            <span className="inline-flex items-center gap-2">
-              <CalendarDaysIcon className="size-4 text-[#896542]" />
-              {new Intl.DateTimeFormat("en-US", {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-                year: "numeric",
-              }).format(start)}
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <ClockIcon className="size-4 text-[#896542]" />
-              {new Intl.DateTimeFormat("en-US", {
-                hour: "numeric",
-                minute: "2-digit",
-              }).format(start)}–{new Intl.DateTimeFormat("en-US", {
-                hour: "numeric",
-                minute: "2-digit",
-              }).format(end)}
-            </span>
-            {(displayedEvent.location || details?.rooms?.length > 0) && (
-              <span className="inline-flex items-center gap-2">
-                <MapPinIcon className="size-4 text-[#896542]" />
-                {[
-                  displayedEvent.location,
-                  details?.rooms?.map((room) => room.name).join(", "),
-                ].filter(Boolean).join(" · ")}
-              </span>
-            )}
-          </div>
+          <VolunteerEventInfo notes={canEditNotes ? null : displayedEvent.public_notes} start={start} end={end} location={displayedEvent.location} roomNames={details?.rooms?.map((room) => room.name).join(", ")} />
+          {canEditNotes && (
+            <EventNotesField value={notesDraft ?? displayedEvent.public_notes ?? ""} onChange={setNotesDraft} />
+          )}
           {(rsvpDeadline || canEditRsvpDeadline) && (
             <div className="mt-3 text-sm text-gray-700">
               {canEditRsvpDeadline && rsvpDeadlineDraft !== null ? (
@@ -2886,7 +2863,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           {renderEventActions()}
           {renderParticipantMessageComposer()}
         </div>
-        {(canDeleteEvent || (eventCanChange && showAssignmentControls)) && (
+        {(hasUnsavedChanges || canDeleteEvent || (eventCanChange && showAssignmentControls)) && (
           <footer className="mt-8 flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 pt-5">
             {hasUnsavedChanges && (
               <button

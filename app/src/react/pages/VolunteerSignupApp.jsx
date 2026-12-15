@@ -1,3 +1,4 @@
+import VolunteerEventInfo from "../components/ministry/VolunteerEventInfo"
 import * as React from "react"
 import Layout from "../components/Layout"
 import Seo from "../components/Seo"
@@ -12,16 +13,6 @@ const initialForm = {
   phone: "",
   website: "",
 }
-
-const formatDateTime = (value) =>
-  new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value))
 
 const VolunteerSignupApp = ({ code }) => {
   const [event, setEvent] = React.useState(null)
@@ -127,8 +118,7 @@ const VolunteerSignupApp = ({ code }) => {
             <header className="bg-[#fbf8f4] p-6 sm:p-9">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#896542]">{event.ministryName}</p>
               <h1 className="mt-2 century-font text-4xl text-[#6f4f34]">{event.title}</h1>
-              <p className="mt-3 font-semibold text-gray-800">{formatDateTime(event.startTime)}</p>
-              {event.location && <p className="mt-1 text-sm text-gray-600">{event.location}</p>}
+              <VolunteerEventInfo notes={event.notes} start={new Date(event.startTime)} end={new Date(event.endTime)} location={event.location} roomNames={event.roomNames} />
               {event.description && <p className="mt-4 text-sm leading-relaxed text-gray-600">{event.description}</p>}
             </header>
 

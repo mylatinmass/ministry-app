@@ -34,6 +34,11 @@ const loadPublicEvent = async (
         event.title,
         event.description,
         event.location,
+        event.public_notes,
+        (SELECT string_agg(room.name, ', ' ORDER BY room.sort_order, lower(room.name))
+         FROM event_room_reservations reservation
+         JOIN chapel_rooms room ON room.id = reservation.room_id
+         WHERE reservation.event_id = event.id) AS room_names,
         event.start_time,
         event.end_time,
         event.participation_type,
@@ -98,7 +103,9 @@ const loadPublicEvent = async (
     code,
     title: event.title,
     description: event.description || "",
+    notes: event.public_notes || "",
     location: event.location || "",
+    roomNames: event.room_names || "",
     startTime: event.start_time,
     endTime: event.end_time,
     ministryName: event.ministry_name,

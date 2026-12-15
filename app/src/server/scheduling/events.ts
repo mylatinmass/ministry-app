@@ -3542,6 +3542,7 @@ const confirmMyEventAssignments = async (
   client: PoolClient,
   context: any,
   event: any,
+  assignmentIds?: string[],
 ) => {
   if (
     event.status !== "published" ||
@@ -3558,8 +3559,14 @@ const confirmMyEventAssignments = async (
      WHERE event_id = $1
        AND user_id = $2
        AND status IN ('pending', 'assigned')
+       AND ($3::uuid[] IS NULL OR id = ANY($3::uuid[]))
+       AND NOT EXISTS (
+         SELECT 1 FROM event_responsibilities task
+         WHERE task.id = responsibility_assignments.responsibility_id
+           AND task.approval_required AND responsibility_assignments.signup_source = 'member_signup'
+       )
      RETURNING id`,
-    [event.id, context.user.id],
+    [event.id, context.user.id, assignmentIds ?? null],
   )
   if (!confirmed.rowCount) {
     throw Object.assign(new Error("There are no unconfirmed assignments for this event"), {
@@ -5985,6 +5992,14 @@ export const updateEvent = async (
   const event = eventResult.rows[0]
   if (!event) throw Object.assign(new Error("Event not found"), { status: 404 })
 
+  if (!internalOptions.templatePropagation && (
+    RESPONSIBILITY_ACTIONS.has(body.action) ||
+    ["assign_member", "save_assignments", "auto_fill_event", "apply_matching_conflicts",
+      "record_service_outcome", "configure_volunteer_signup"].includes(body.action)
+  )) {
+    await requireMinistryAccess(client, context.user, event.ministry_id, true)
+  }
+
   if (body.action === "set_rsvp_deadline") {
     await requireMinistryAccess(client, context.user, event.ministry_id, true)
     if (["cancelled", "completed", "archived"].includes(event.status)) {
@@ -6089,7 +6104,7 @@ export const updateEvent = async (
   }
 
   if (body.action === "confirm_my_assignments") {
-    return confirmMyEventAssignments(client, context, event)
+    return confirmMyEventAssignments(client, context, event, body.assignmentIds)
   }
 
   if (body.action === "decline_assignment") {

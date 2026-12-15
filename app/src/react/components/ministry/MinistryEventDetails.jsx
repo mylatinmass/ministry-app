@@ -118,7 +118,6 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const [isDeletingEvent, setIsDeletingEvent] = React.useState(false)
   const savedAssignmentSelections = React.useRef({})
   const [isLoading, setIsLoading] = React.useState(false)
-  const [showFullEvent, setShowFullEvent] = React.useState(false)
   const [isSavingResponsibility, setIsSavingResponsibility] =
     React.useState(false)
   const [isEditingResponsibilities, setIsEditingResponsibilities] =
@@ -249,7 +248,6 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     setEventNameDraft(null)
     setNotesDraft(null)
     setRsvpDeadlineDraft(null)
-    setShowFullEvent(false)
     setIsEditingResponsibilities(false)
     setMessage("")
     loadDetails()
@@ -323,18 +321,9 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const manageableMinistries = (details?.ministries || []).filter(
     (ministry) => ministry.canManage,
   )
-  const eventCanChange =
-    !["cancelled", "completed", "archived"].includes(
-      displayedEvent.status,
-    ) &&
-    (Boolean(details?.canManageEvent) ||
-      manageableMinistries.length > 0 ||
-      Boolean(
-        details?.responsibilities?.some(
-          (responsibility) => responsibility.canManage,
-        ),
-      ))
   const canManageEvent = Boolean(details?.canManageEvent)
+  const eventCanChange = canManageEvent &&
+    !["cancelled", "completed", "archived"].includes(displayedEvent.status)
   const canEditEventName = canManageEvent && eventCanChange
   const canEditRsvpDeadline = canManageEvent && eventCanChange
   const rsvpDeadline = displayedEvent.confirmation_deadline_at
@@ -367,7 +356,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       )
       .map((responsibility) => responsibility.id),
   )
-  const canEditNotes = canManageEvent && eventCanChange && displayedEvent.visibility !== "private"
+  const canEditNotes = isEditingResponsibilities && eventCanChange && displayedEvent.visibility !== "private"
   const notesChanged = canEditNotes && notesDraft !== null && notesDraft.trim() !== (displayedEvent.public_notes || "")
   const hasUnsavedChanges = notesChanged || eventNameChanged || changedAssignmentResponsibilities.size > 0
 
@@ -596,7 +585,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     }
   }
 
-  const confirmMyAssignments = async () => {
+  const confirmMyAssignments = async (assignmentIds) => {
     setSavingAssignmentId("confirm-my-assignments")
     setMessage("")
     setErrorMessage("")
@@ -609,6 +598,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
         },
         body: JSON.stringify({
           action: "confirm_my_assignments",
+          assignmentIds,
           eventId: displayedEvent.id,
         }),
       })
@@ -868,6 +858,16 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     } finally {
       setSavingAssignmentId("")
     }
+  }
+
+  const finishEditing = async () => {
+    if (hasUnsavedChanges && !(await saveAssignments())) return
+    setIsEditingResponsibilities(false)
+    setResponsibilityForm(null)
+    setMatchingConflictPreview(null)
+    setRsvpDeadlineDraft(null)
+    setEventNameDraft(null)
+    setNotesDraft(null)
   }
 
   const previewMatchingConflicts = async () => {
@@ -1183,12 +1183,22 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     </button>
   )
 
-  const memberSlots = activeResponsibilities.filter((slot) => slot.isSignupPosition)
+  const memberSlots = activeResponsibilities.filter((slot) =>
+    slot.isSignupPosition && !slot.summaryOnly &&
+    !(slot.assignments || []).some((item) =>
+      item.userId === details?.currentUserId && !item.isMemberSlotSignup && !item.isOwnPublicSignup &&
+      !["declined", "cancelled", "replaced"].includes(item.status),
+    ),
+  )
   const signupOptions = memberSlots
     .sort((first, second) => Date.parse(first.dutyStartTime) - Date.parse(second.dutyStartTime))
-  const hasSignupSheet = memberSlots.length > 0 || displayedEvent.participation_type === "volunteers"
-  const showSignupView = !(showFullEvent && eventCanChange) && (
-    hasSignupSheet || (!details && !errorMessage)
+  const showSignupView = !(isEditingResponsibilities && eventCanChange)
+  const attendanceResponses = currentUserAssignments.filter(({ responsibility }) =>
+    activeResponsibilities.includes(responsibility) && isExpectedAttendanceMode(responsibility.assignmentMode),
+  )
+  const namedResponses = currentUserAssignments.filter(({ responsibility, isMemberSlotSignup, isOwnPublicSignup }) =>
+    activeResponsibilities.includes(responsibility) && !isExpectedAttendanceMode(responsibility.assignmentMode) &&
+    !isMemberSlotSignup && !isOwnPublicSignup,
   )
 
   const publishDraft = async () => {
@@ -1324,28 +1334,28 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     ) : null
 
   const renderAssignmentResponseFooter = () => {
-    if (!details || currentUserAssignments.length === 0) return null
+    if (!details || namedResponses.length === 0) return null
 
-    const canConfirm = currentUserAssignments.some(
+    const canConfirm = namedResponses.some(
       (assignment) => assignment.canConfirm,
     )
-    const hasConfirmedAssignment = currentUserAssignments.some(
+    const hasConfirmedAssignment = namedResponses.some(
       (assignment) =>
         !isUnavailableAssignment(assignment.status) &&
         assignment.substitutionRequest?.status !== "pending" &&
         isConfirmedAssignment(assignment),
     )
-    const requestedSubstitute = currentUserAssignments.find(
+    const requestedSubstitute = namedResponses.find(
       (assignment) => assignment.substitutionRequest?.status === "pending",
     )
-    const substituteAssignment = currentUserAssignments.find(
+    const substituteAssignment = namedResponses.find(
       (assignment) => assignment.canRequestSubstitute,
     )
-    const declineableAssignment = currentUserAssignments.find(
+    const declineableAssignment = namedResponses.find(
       (assignment) =>
         assignment.canDeclineAssignment || assignment.canDeclineExpectation,
     )
-    const declinedAssignment = currentUserAssignments.find((assignment) =>
+    const declinedAssignment = namedResponses.find((assignment) =>
       isUnavailableAssignment(assignment.status),
     )
 
@@ -1396,7 +1406,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                 <button
                   type="button"
                   disabled={!canConfirm || savingAssignmentId === "confirm-my-assignments"}
-                  onClick={confirmMyAssignments}
+                  onClick={() => confirmMyAssignments(namedResponses.filter((item) => item.canConfirm).map((item) => item.id))}
                   className={`inline-flex min-h-11 w-[calc(50%-0.25rem)] max-w-[300px] flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold disabled:cursor-default ${
                     canConfirm
                       ? "bg-[#896542] text-white disabled:opacity-50"
@@ -1484,9 +1494,9 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
         <p className="hidden text-xs font-semibold uppercase tracking-[0.14em] text-[#896542] sm:block">
           {ministryName}
         </p>
-        {showFullEvent && eventCanChange && hasSignupSheet && (
-          <button type="button" onClick={() => { setShowFullEvent(false); setIsEditingResponsibilities(false); setResponsibilityForm(null) }} className="rounded-lg border border-[#d8c7b8] px-3 py-2 text-sm font-semibold text-[#6f4f34]">
-            Volunteer
+        {!showSignupView && (
+          <button type="button" onClick={finishEditing} disabled={Boolean(savingAssignmentId || responsibilityForm)} className="rounded-lg border border-[#d8c7b8] px-3 py-2 text-sm font-semibold text-[#6f4f34]">
+            Back to event
           </button>
         )}
         <button
@@ -1508,17 +1518,105 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
             </h1>
             <VolunteerEventInfo notes={displayedEvent.public_notes} start={start} end={end} location={displayedEvent.location} roomNames={details?.rooms?.map((room) => room.name).join(", ")} />
             {eventDescription && <p className="mt-4 whitespace-pre-line text-sm text-gray-600">{eventDescription}</p>}
-            <h2 className="mt-6 text-xl font-semibold text-gray-900">Choose your tasks</h2>
-            <p className="mt-1 text-sm text-gray-600">Your profile information is used automatically. Toggle tasks to volunteer or withdraw.</p>
+            {rsvpDeadline && <p className="mt-3 text-sm text-gray-700"><strong>RSVP deadline</strong> · {formatDutyTime(rsvpDeadline)}</p>}
+            {details?.id === displayedEvent.id && details?.canSeeProtectedDetails && privateDetails && displayedEvent.visibility === "private" && (
+              <div className="mt-4 space-y-2 whitespace-pre-line text-sm">
+                {Object.values(privateDetails).filter(Boolean).map((value, index) => <p key={index}>{value}</p>)}
+              </div>
+            )}
+            {attendanceResponses.map((assignment) => {
+              const confirmed = isConfirmedAssignment(assignment)
+              const pending = assignment.canConfirm && assignment.canDeclineExpectation
+              return (
+                <div key={assignment.id} className="mt-5">
+                  <VolunteerTaskList
+                    tasks={[{
+                      id: assignment.id,
+                      name: [assignment.responsibility.ministryName, "My attendance"].filter(Boolean).join(" · "),
+                      description: confirmed ? "Confirmed" : isUnavailableAssignment(assignment.status) ? "Can’t make it" : "Awaiting confirmation",
+                      unlimitedCapacity: true,
+                      selected: confirmed,
+                      disabled: confirmed ? !assignment.canDeclineExpectation : !assignment.canConfirm,
+                    }]}
+                    disabled={Boolean(savingAssignmentId || savingSubstitutionId)}
+                    onToggle={() => confirmed ? declineAssignment(assignment.id) : confirmMyAssignments([assignment.id])}
+                  />
+                  {pending && <button type="button" disabled={Boolean(savingAssignmentId || savingSubstitutionId)} onClick={() => declineAssignment(assignment.id)} className="mt-2 px-2 py-2 text-sm font-semibold text-[#6f4f34]">Can’t make it</button>}
+                </div>
+              )
+            })}
+            {signupOptions.length > 0 && (
+              <h2 className="mt-6 text-xl font-semibold text-gray-900">Choose your tasks</h2>
+            )}
             {errorMessage && <p role="alert" className="mt-3 text-sm font-semibold text-red-700">{errorMessage}</p>}
             {message && <p role="status" className="mt-3 text-sm font-semibold text-green-800">{message}</p>}
             {!details ? (
               <p role="status" className="mt-3 text-sm text-gray-600">Loading slots…</p>
             ) : signupOptions.length ? (
               <VolunteerTaskList tasks={signupOptions.map((slot) => ({ ...slot, selected: slot.slotClaimed, availableSlots: Math.max(0, slot.quantityNeeded - slot.assignedQuantity), disabled: slot.slotClaimed ? !slot.canReleaseSlot : !slot.canClaimSlot }))} onToggle={updateTimeSlot} disabled={Boolean(savingAssignmentId)} />
-            ) : <p className="mt-3 text-sm text-gray-600">There are no open slots available for you.</p>}
+            ) : null}
+            {activeResponsibilities.map((slot) => {
+              const names = (slot.assignments || []).filter((item) =>
+                !item.isVolunteer && !["cancelled", "replaced"].includes(item.status) && item.firstName,
+              )
+              if (!names.length) return null
+              return (
+                <section key={slot.id} className="mt-6">
+                  <h2 className="font-semibold">{[slot.ministryName, isExpectedAttendanceMode(slot.assignmentMode) ? "Attendance" : slot.name].filter(Boolean).join(" · ")}</h2>
+                  <ul className="mt-2 divide-y divide-gray-100 text-sm">
+                    {names.map((item) => (
+                      <li key={item.id} className="py-2">
+                        {item.firstName} {item.lastName} · {isUnavailableAssignment(item.status) ? "Can’t make it" : item.substitutionRequest?.status === "pending" ? "Substitute needed" : isConfirmedAssignment(item) ? "Confirmed" : "Pending"}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )
+            })}
+        {details?.substitutionOffers?.length > 0 && (
+          <section className="mt-10 rounded-2xl border border-orange-200 bg-orange-50 p-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-orange-700">
+              Substitute requested
+            </p>
+            <div className="mt-4 space-y-3">
+              {details.substitutionOffers.map((offer) => (
+                <article
+                  key={offer.requestId}
+                  className="rounded-xl border border-orange-200 bg-white p-4"
+                >
+                  <p className="font-semibold text-gray-900">
+                    {offer.responsibilityName}
+                  </p>
+                  <p className="mt-1 text-sm text-gray-600">
+                    {offer.requesterFirstName} {offer.requesterLastName} needs a substitute · {formatDutyTime(
+                      offer.eventStartTime,
+                      offer.relativeStartMinutes,
+                    )}
+                  </p>
+                  {offer.reason && (
+                    <p className="mt-2 text-sm text-gray-600">
+                      {offer.reason}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={savingSubstitutionId === offer.requestId}
+                    onClick={() => acceptSubstitution(offer)}
+                    className="mt-3 rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    {savingSubstitutionId === offer.requestId
+                      ? "Checking schedule…"
+                      : "Accept substitution"}
+                  </button>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+
             {eventCanChange && (
-              <button type="button" onClick={() => { setShowFullEvent(true); setIsEditingResponsibilities(true) }} className="mt-6 rounded-lg border border-[#d8c7b8] px-4 py-2 text-sm font-semibold text-[#6f4f34]">
+              <button type="button" onClick={() => { setIsEditingResponsibilities(true) }} className="mt-6 rounded-lg border border-[#d8c7b8] px-4 py-2 text-sm font-semibold text-[#6f4f34]">
                 Edit
               </button>
             )}
@@ -1983,47 +2081,6 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           </div>
         </div>
 
-        {details?.substitutionOffers?.length > 0 && (
-          <section className="mt-10 rounded-2xl border border-orange-200 bg-orange-50 p-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-orange-700">
-              Substitute requested
-            </p>
-            <div className="mt-4 space-y-3">
-              {details.substitutionOffers.map((offer) => (
-                <article
-                  key={offer.requestId}
-                  className="rounded-xl border border-orange-200 bg-white p-4"
-                >
-                  <p className="font-semibold text-gray-900">
-                    {offer.responsibilityName}
-                  </p>
-                  <p className="mt-1 text-sm text-gray-600">
-                    {offer.requesterFirstName} {offer.requesterLastName} needs a substitute · {formatDutyTime(
-                      offer.eventStartTime,
-                      offer.relativeStartMinutes,
-                    )}
-                  </p>
-                  {offer.reason && (
-                    <p className="mt-2 text-sm text-gray-600">
-                      {offer.reason}
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={savingSubstitutionId === offer.requestId}
-                    onClick={() => acceptSubstitution(offer)}
-                    className="mt-3 rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                  >
-                    {savingSubstitutionId === offer.requestId
-                      ? "Checking schedule…"
-                      : "Accept substitution"}
-                  </button>
-                </article>
-              ))}
-            </div>
-          </section>
-        )}
-
         <section className="mt-10 border-t border-gray-100 pt-8">
           {details?.canManageEvent && (
             <div className="mb-7 rounded-2xl border border-[#d8c7b8] bg-[#fbf8f4] p-5">
@@ -2120,13 +2177,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
             {eventCanChange && (
               <button
                 type="button"
-                onClick={() => {
-                  setIsEditingResponsibilities((editing) => !editing)
-                  if (isEditingResponsibilities) {
-                    setResponsibilityForm(null)
-                    setMatchingConflictPreview(null)
-                  }
-                }}
+                onClick={finishEditing}
+                disabled={Boolean(savingAssignmentId || responsibilityForm)}
                 className="rounded-lg border border-[#d8c7b8] bg-white px-4 py-2 text-xs font-semibold uppercase tracking-wide text-[#6f4f34] hover:bg-[#fbf8f4]"
               >
                 {isEditingResponsibilities ? "Done" : "Edit"}
@@ -2891,7 +2943,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
         )}
       </main>
       </div>
-      {!showSignupView && renderAssignmentResponseFooter()}
+      {showSignupView && renderAssignmentResponseFooter()}
     </div>
   )
 }

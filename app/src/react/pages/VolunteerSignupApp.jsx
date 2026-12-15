@@ -2,6 +2,8 @@ import * as React from "react"
 import Layout from "../components/Layout"
 import Seo from "../components/Seo"
 import getFunctionEndpoint from "../utils/getFunctionEndpoint"
+import VolunteerTaskList from "../components/ministry/VolunteerTaskList"
+import { MINISTRY_SESSION_KEY } from "../components/ministry/MinistryLogin"
 
 const initialForm = {
   responsibilityIds: [],
@@ -26,6 +28,34 @@ const VolunteerSignupApp = ({ code }) => {
   const [form, setForm] = React.useState(initialForm)
   const [status, setStatus] = React.useState("loading")
   const [feedback, setFeedback] = React.useState("")
+  const signupHeaders = () => {
+    const token = window.sessionStorage.getItem(MINISTRY_SESSION_KEY)
+    return token ? { Authorization: `Bearer ${token}` } : {}
+  }
+  const toggleMemberTask = async (task) => {
+    setStatus("submitting")
+    setFeedback("")
+    try {
+      const response = await fetch(getFunctionEndpoint("volunteer-signup"), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...signupHeaders() },
+        body: JSON.stringify({ code, responsibilityId: task.id, selected: !task.selected }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.message)
+      const url = new URL(getFunctionEndpoint("volunteer-signup"), window.location.origin)
+      url.searchParams.set("code", code)
+      const refreshed = await fetch(url, { headers: signupHeaders() })
+      if (!refreshed.ok) throw new Error("Unable to refresh volunteer tasks")
+      setEvent(await refreshed.json())
+      setFeedback(result.message)
+      setStatus("ready")
+      window.dispatchEvent(new Event("ministry-events-updated"))
+    } catch (error) {
+      setFeedback(error.message)
+      setStatus("error-submit")
+    }
+  }
 
   React.useEffect(() => {
     let active = true
@@ -33,7 +63,7 @@ const VolunteerSignupApp = ({ code }) => {
       try {
         const url = new URL(getFunctionEndpoint("volunteer-signup"), window.location.origin)
         url.searchParams.set("code", code)
-        const response = await fetch(url)
+        const response = await fetch(url, { headers: signupHeaders() })
         const result = await response.json()
         if (!response.ok) throw new Error(result.message || "Volunteer signup unavailable")
         if (!active) return
@@ -110,46 +140,18 @@ const VolunteerSignupApp = ({ code }) => {
               </div>
             ) : event.responsibilities.length ? (
               <form onSubmit={submit} className="p-6 sm:p-9">
+                {event.signedIn ? (
+                  <>
+                    <h2 className="century-font text-2xl text-gray-950">Choose your tasks</h2>
+                    <p className="mt-1 text-sm text-gray-600">Your profile information is used automatically. Toggle tasks to volunteer or withdraw.</p>
+                    <VolunteerTaskList tasks={event.responsibilities.map((task) => ({ ...task, disabled: task.disabled || (!task.selected && !task.unlimitedCapacity && task.availableSlots === 0) }))} onToggle={toggleMemberTask} disabled={status === "submitting"} />
+                    {feedback && <p role={status === "error-submit" ? "alert" : "status"} className="mt-3 text-sm">{feedback}</p>}
+                  </>
+                ) : <>
                 <fieldset disabled={status === "submitting"}>
                   <legend className="century-font text-2xl text-gray-950">Choose your tasks</legend>
                   <p className="mt-1 text-sm text-gray-600">Select as many tasks as you’d like.</p>
-                  <div className="mt-4 divide-y divide-gray-100 rounded-xl border border-gray-200">
-                    {event.responsibilities.map((responsibility) => {
-                      const selected = form.responsibilityIds.includes(responsibility.id)
-                      return (
-                        <label
-                          key={responsibility.id}
-                          className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3"
-                        >
-                          <span className="min-w-0">
-                            <span className="block font-semibold text-gray-900">{responsibility.name}</span>
-                            {responsibility.description && <span className="mt-1 block text-sm text-gray-600">{responsibility.description}</span>}
-                            {!responsibility.unlimitedCapacity && <span className="mt-1 block text-sm text-gray-600">{responsibility.availableSlots} {responsibility.availableSlots === 1 ? "spot" : "spots"} left</span>}
-                          </span>
-                          <span className="relative flex min-h-11 shrink-0 items-center">
-                            <input
-                              type="checkbox"
-                              role="switch"
-                              aria-label={responsibility.name}
-                              checked={selected}
-                              onChange={(change) => {
-                                const checked = change.target.checked
-                                setForm((current) => ({
-                                  ...current,
-                                  responsibilityIds: checked
-                                    ? [...current.responsibilityIds, responsibility.id]
-                                    : current.responsibilityIds.filter((id) => id !== responsibility.id),
-                                }))
-                              }}
-                              className="peer sr-only"
-                            />
-                            <span aria-hidden="true" className="h-6 w-11 rounded-full bg-gray-300 transition-colors peer-checked:bg-[#9b6034] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#896542]" />
-                            <span aria-hidden="true" className="pointer-events-none absolute left-0.5 size-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
-                          </span>
-                        </label>
-                      )
-                    })}
-                  </div>
+                  <VolunteerTaskList tasks={event.responsibilities.map((task) => ({ ...task, selected: form.responsibilityIds.includes(task.id) }))} onToggle={(task) => setForm((current) => ({ ...current, responsibilityIds: current.responsibilityIds.includes(task.id) ? current.responsibilityIds.filter((id) => id !== task.id) : [...current.responsibilityIds, task.id] }))} />
                 </fieldset>
                 <fieldset disabled={status === "submitting"} className="mt-6 space-y-4">
                   <label className="block text-sm font-semibold text-gray-700">Full name<input name="name" value={form.name} onChange={updateField} required autoComplete="name" maxLength={200} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
@@ -162,6 +164,7 @@ const VolunteerSignupApp = ({ code }) => {
                 <p className="mt-5 text-sm text-gray-600">By volunteering, you agree to share your contact information with the event organizer.</p>
                 <button type="submit" disabled={status === "submitting" || !form.responsibilityIds.length} className="mt-3 w-full rounded-xl bg-[#896542] px-5 py-3 font-semibold uppercase text-white disabled:opacity-60">{status === "submitting" ? "Submitting…" : "Volunteer"}</button>
                 {status === "error-submit" && <p role="alert" className="mt-3 text-center text-sm text-red-700">{feedback}</p>}
+                </>}
               </form>
             ) : (
               <p className="p-8 text-center text-gray-600">All volunteer assignments for this event are currently filled.</p>

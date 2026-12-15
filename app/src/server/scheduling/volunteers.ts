@@ -1,6 +1,8 @@
 import type { PoolClient } from "pg"
 import { getPool } from "../database"
 import { json } from "../request"
+import { getIdentityContext } from "./authorization"
+import { setPublicMemberSignup } from "./member-volunteering"
 
 const CODE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -22,6 +24,7 @@ const normalizeCode = (value: unknown) => cleanText(value, 64).toLowerCase()
 const loadPublicEvent = async (
   client: PoolClient,
   code: string,
+  context: any = null,
 ) => {
   if (!CODE_PATTERN.test(code)) return null
   const eventResult = await client.query(
@@ -90,6 +93,8 @@ const loadPublicEvent = async (
   )
 
   return {
+    id: event.id,
+    signedIn: Boolean(context),
     code,
     title: event.title,
     description: event.description || "",
@@ -324,15 +329,30 @@ const createVolunteerSignup = async (
 export const handleVolunteerSignup = async (request: Request) => {
   const client = await getPool().connect()
   try {
+    let context = null
+    if (request.headers.has("authorization")) {
+      try {
+        context = await getIdentityContext(client, request)
+      } catch {
+        return json({ message: "Your session expired. Sign in again to volunteer with your profile." }, 401)
+      }
+    }
     if (request.method === "GET") {
       const url = new URL(request.url)
       const code = normalizeCode(url.searchParams.get("code"))
-      const event = await loadPublicEvent(client, code)
+      const event = await loadPublicEvent(client, code, context)
+      if (event && context) {
+        const assignments = await client.query(`SELECT responsibility_id, signup_source FROM responsibility_assignments WHERE event_id = $1 AND user_id = $2 AND status NOT IN ('declined', 'cancelled')`, [event.id, context.user.id])
+        const selectedIds = new Set(assignments.rows.map((row) => row.responsibility_id))
+        const releasableIds = new Set(assignments.rows.filter((row) => row.signup_source === "member_signup").map((row) => row.responsibility_id))
+        const tasks = await client.query(`SELECT id, name, description, unlimited_capacity, quantity_needed, (SELECT COALESCE(sum(quantity), 0)::INT FROM responsibility_assignments WHERE responsibility_id = task.id AND status IN ('interested', 'pending', 'assigned', 'confirmed', 'change_requested', 'completed')) AS assigned_quantity FROM event_responsibilities task WHERE event_id = $1 AND is_public_assignment = true AND status <> 'cancelled' ORDER BY sort_order, lower(name)`, [event.id])
+        event.responsibilities = tasks.rows.map((task) => ({ id: task.id, name: task.name, description: task.description || "", unlimitedCapacity: task.unlimited_capacity, availableSlots: Math.max(0, Number(task.quantity_needed) - Number(task.assigned_quantity)), selected: selectedIds.has(task.id), disabled: selectedIds.has(task.id) && !releasableIds.has(task.id) })) as any
+      }
       return event
         ? json(event)
         : json({ message: "This volunteer signup is closed or unavailable" }, 404)
     }
-    if (request.method !== "POST") {
+    if (request.method !== "POST" && request.method !== "PATCH") {
       return json({ message: "Method not allowed" }, 405, {
         Allow: "GET, POST",
       })
@@ -340,6 +360,15 @@ export const handleVolunteerSignup = async (request: Request) => {
     const body = await request.json().catch(() => ({}))
     await client.query("BEGIN")
     try {
+      if (context && request.method === "PATCH") {
+        const event = await loadPublicEvent(client, normalizeCode(body.code), context)
+        if (!event) throw Object.assign(new Error("Volunteer signup is unavailable"), { status: 404 })
+        if (typeof body.selected !== "boolean") throw Object.assign(new Error("Choose a signup state"), { status: 400 })
+        const result = await setPublicMemberSignup(client, context, event.id, cleanText(body.responsibilityId, 100), body.selected)
+        await client.query("COMMIT")
+        return json(result)
+      }
+      if (request.method === "PATCH") throw Object.assign(new Error("Sign in to update your registration"), { status: 401 })
       const result = await createVolunteerSignup(client, body)
       await client.query("COMMIT")
       return json(result, 201)

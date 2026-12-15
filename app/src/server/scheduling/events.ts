@@ -32,6 +32,7 @@ import {
 import { eventFits, filterAvailableMemberIds, loadAvailabilityConfiguration } from "./availability-rules"
 import { dutyWindow, dutyWindowsOverlap, hasDutyConflict, loadAssignedDuties } from "./duty-windows"
 import { isAttendanceCall, syncAttendanceCallRosters } from "./attendance-calls"
+import { setPublicMemberSignup } from "./member-volunteering"
 
 const EVENT_STATUSES = new Set([
   "draft",
@@ -3097,6 +3098,7 @@ const loadEventDetails = async (
         ? { volunteerEmail: assignment.volunteer_email, volunteerPhone: assignment.volunteer_phone }
         : {}),
       status: assignment.status,
+      isOwnPublicSignup: responsibility.is_public_assignment && assignment.user_id === context.user.id && assignment.signup_source === "member_signup",
       quantity: Number(assignment.quantity),
       confirmedAt: assignment.confirmed_at,
       confirmationOverdueAt: assignment.confirmation_overdue_at,
@@ -3348,12 +3350,15 @@ const loadEventDetails = async (
       }
       const window = dutyWindow(event, responsibility)
       const signupMembership = signupMinistries.get(responsibilityMinistryId)
-      const slotClaimed = assignments.some((assignment) => assignment.isMemberSlotSignup)
+      const ownPublicAssignment = responsibility.is_public_assignment && assignments.find((assignment) => assignment.userId === context.user.id && !["declined", "cancelled"].includes(assignment.status))
+      const slotClaimed = Boolean(ownPublicAssignment) || assignments.some((assignment) => assignment.isMemberSlotSignup)
       const ministryGroups = participantResult.rows.find((participant) =>
         participant.ministry_id === responsibilityMinistryId,
       )?.group_ids || []
-      const isSignupPosition = isMemberSignupPosition(responsibility)
-      const canClaimSlot = isSignupPosition && signupMembership?.availability &&
+      const isSignupPosition = responsibility.is_public_assignment || isMemberSignupPosition(responsibility)
+      const canClaimSlot = responsibility.is_public_assignment
+        ? event.status === "published" && event.signup_open && event.visibility !== "private" && new Date(event.end_time).getTime() > Date.now() && !slotClaimed && (responsibility.unlimited_capacity || Number(responsibility.assigned_quantity) < Number(responsibility.quantity_needed))
+        : isSignupPosition && signupMembership?.availability &&
         (!responsibility.preferred_assignee_user_id || responsibility.preferred_assignee_user_id === context.user.id) &&
         (!ministryGroups.length || ministryGroups.some((group: string) => signupMembership.group_ids.includes(group))) &&
         window.start > Date.now() && window.start < window.end &&
@@ -3407,7 +3412,10 @@ const loadEventDetails = async (
       isSignupPosition,
       slotClaimed,
       canClaimSlot: Boolean(canClaimSlot),
-      canReleaseSlot: slotClaimed && event.status === "published" && window.start > Date.now(),
+      canReleaseSlot: slotClaimed && event.status === "published" &&
+        (responsibility.is_public_assignment
+          ? Boolean(ownPublicAssignment?.isOwnPublicSignup) && event.signup_open && new Date(event.end_time).getTime() > Date.now()
+          : window.start > Date.now()),
       assignments,
       availableMembers:
         candidatesByResponsibility.get(responsibility.id) || [],
@@ -6084,6 +6092,11 @@ export const updateEvent = async (
 
   if (body.action === "request_time_slot" || body.action === "set_member_signup") {
     if (body.action === "set_member_signup") {
+      const publicTask = await client.query(`SELECT id FROM event_responsibilities WHERE id = $1 AND event_id = $2 AND is_public_assignment = true`, [cleanText(body.responsibilityId, 100), event.id])
+      if (publicTask.rowCount) {
+        if (typeof body.selected !== "boolean") throw Object.assign(new Error("Choose a signup state"), { status: 400 })
+        return setPublicMemberSignup(client, context, event.id, body.responsibilityId, body.selected)
+      }
       if (body.selected === false) return releaseMemberPosition(client, context, event, body)
       if (body.selected !== true) {
         throw Object.assign(new Error("Choose whether to take this slot"), { status: 400 })

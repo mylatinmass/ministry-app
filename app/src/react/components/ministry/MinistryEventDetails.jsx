@@ -21,6 +21,7 @@ import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
 import toLocalDateTimeInput from "../../utils/toLocalDateTimeInput"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
 import MinistryOrdoReference from "./MinistryOrdoReference"
+import VolunteerTaskList from "./VolunteerTaskList"
 import useAccessibleDialog from "../../hooks/useAccessibleDialog"
 
 const blankResponsibility = {
@@ -1104,8 +1105,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const adminIssues = summarizeAdminIssues(details?.responsibilities || [])
   const adminIssueCount =
     adminIssues.shortages + adminIssues.conflicts + adminIssues.requests
-  const showAssignmentControls =
-    isEditingResponsibilities || (eventCanChange && adminIssueCount > 0)
+  const showAssignmentControls = isEditingResponsibilities
   const eventHasStarted = start.getTime() <= Date.now()
   const prioryConflictCount = (details?.responsibilities || []).reduce(
     (total, responsibility) =>
@@ -1177,9 +1177,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
 
   const memberSlots = activeResponsibilities.filter((slot) => slot.isSignupPosition)
   const signupOptions = memberSlots
-    .filter((slot) => slot.canClaimSlot || slot.slotClaimed)
     .sort((first, second) => Date.parse(first.dutyStartTime) - Date.parse(second.dutyStartTime))
-  const showSignupView = event.openedFromSignupLink && !showFullEvent && (
+  const showSignupView = !showFullEvent && (
     memberSlots.length > 0 || (!details && !errorMessage)
   )
 
@@ -1476,6 +1475,11 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
         <p className="hidden text-xs font-semibold uppercase tracking-[0.14em] text-[#896542] sm:block">
           {ministryName}
         </p>
+        {showFullEvent && memberSlots.length > 0 && (
+          <button type="button" onClick={() => { setShowFullEvent(false); setIsEditingResponsibilities(false); setResponsibilityForm(null) }} className="rounded-lg border border-[#d8c7b8] px-3 py-2 text-sm font-semibold text-[#6f4f34]">
+            Volunteer
+          </button>
+        )}
         <button
           type="button"
           onClick={closeDetails}
@@ -1496,35 +1500,25 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
             <p className="mt-2 text-sm text-gray-600">
               {formatDutyTime(displayedEvent.start_time)} – {formatDutyTime(displayedEvent.end_time)}
             </p>
-            <h2 className="mt-6 text-xl font-semibold text-gray-900">Available slots</h2>
+            {displayedEvent.location && <p className="mt-2 text-sm text-gray-600">{displayedEvent.location}</p>}
+            {eventDescription && <p className="mt-4 whitespace-pre-line text-sm text-gray-600">{eventDescription}</p>}
+            <h2 className="mt-6 text-xl font-semibold text-gray-900">Choose your tasks</h2>
+            <p className="mt-1 text-sm text-gray-600">Your profile information is used automatically. Toggle tasks to volunteer or withdraw.</p>
             {errorMessage && <p role="alert" className="mt-3 text-sm font-semibold text-red-700">{errorMessage}</p>}
             {message && <p role="status" className="mt-3 text-sm font-semibold text-green-800">{message}</p>}
             {!details ? (
               <p role="status" className="mt-3 text-sm text-gray-600">Loading slots…</p>
             ) : signupOptions.length ? (
-              <ul className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200">
-                {signupOptions.map((slot) => {
-                  const spotsLeft = slot.quantityNeeded - slot.assignedQuantity
-                  return (
-                    <li key={slot.id} className="flex items-center justify-between gap-3 px-3 py-3 sm:px-4">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-gray-900">{slot.name}</p>
-                        <p className="mt-1 text-sm text-gray-600">
-                          {formatDutyTime(slot.dutyStartTime)} – {formatDutyTime(slot.dutyEndTime)}
-                        </p>
-                        {slot.canClaimSlot && !slot.unlimitedCapacity && (
-                          <p className="mt-1 text-xs text-gray-500">{spotsLeft} {spotsLeft === 1 ? "spot" : "spots"} left</p>
-                        )}
-                      </div>
-                      {renderSlotToggle(slot)}
-                    </li>
-                  )
-                })}
-              </ul>
+              <VolunteerTaskList tasks={signupOptions.map((slot) => ({ ...slot, selected: slot.slotClaimed, availableSlots: Math.max(0, slot.quantityNeeded - slot.assignedQuantity), disabled: slot.slotClaimed ? !slot.canReleaseSlot : !slot.canClaimSlot }))} onToggle={updateTimeSlot} disabled={Boolean(savingAssignmentId)} />
             ) : <p className="mt-3 text-sm text-gray-600">There are no open slots available for you.</p>}
             <button type="button" onClick={() => setShowFullEvent(true)} className="mt-6 text-sm font-semibold text-[#6f4f34] underline">
               View full event
             </button>
+            {eventCanChange && (
+              <button type="button" onClick={() => { setShowFullEvent(true); setIsEditingResponsibilities(true) }} className="ml-4 mt-6 rounded-lg border border-[#d8c7b8] px-4 py-2 text-sm font-semibold text-[#6f4f34]">
+                Edit event
+              </button>
+            )}
           </section>
         ) : (
           <>
@@ -2146,7 +2140,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#896542]">
               Responsibilities
             </p>
-            {eventCanChange && adminIssueCount === 0 && (
+            {eventCanChange && (
               <button
                 type="button"
                 onClick={() => {

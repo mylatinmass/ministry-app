@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS event_public_notes (
+  event_id UUID PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+  notes TEXT NOT NULL
+);

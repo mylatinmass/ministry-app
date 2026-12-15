@@ -34,7 +34,7 @@ const loadPublicEvent = async (
         event.title,
         event.description,
         event.location,
-        event.public_notes,
+        (SELECT notes FROM event_public_notes WHERE event_id = event.id) AS public_notes,
         (SELECT string_agg(room.name, ', ' ORDER BY room.sort_order, lower(room.name))
          FROM event_room_reservations reservation
          JOIN chapel_rooms room ON room.id = reservation.room_id

@@ -1,3 +1,4 @@
+import { saveEventNotes } from "./event-notes"
 import type { PoolClient } from "pg"
 import { getPool } from "../database"
 import { json } from "../request"
@@ -223,17 +224,18 @@ const createEvent = async (
         signup_code,
         signup_open,
         status,
-        created_by, public_notes
+        created_by
       )
       VALUES (
         NULL, NULL, NULL, $1, $2, $3, $4, $5,
-        'volunteers', $6, true, 'published', $7, $8
+        'volunteers', $6, true, 'published', $7
       )
       RETURNING id
     `,
-    [title, description, location, start, end, code, context.user.id, cleanText(body.notes, 2000) || null],
+    [title, description, location, start, end, code, context.user.id],
   )
   const eventId = eventResult.rows[0].id
+  if (body.notes) await saveEventNotes(client, eventId, body.notes)
 
   await client.query(
     `

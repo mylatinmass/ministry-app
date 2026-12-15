@@ -1,3 +1,4 @@
+import { saveEventNotes } from "./event-notes"
 import { randomUUID } from "node:crypto"
 import type { PoolClient } from "pg"
 import { getPool } from "../database"
@@ -2230,7 +2231,7 @@ const createEventFromStructure = async (
         conflict_override_reason,
         conflict_override_by,
         conflict_override_at,
-        created_by, public_notes
+        created_by
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
@@ -2239,7 +2240,7 @@ const createEventFromStructure = async (
         $18, $19,
         CASE WHEN $18 THEN $20 ELSE NULL END,
         CASE WHEN $18 THEN now() ELSE NULL END,
-        $20, $21
+        $20
       )
       RETURNING id
     `,
@@ -2264,10 +2265,10 @@ const createEventFromStructure = async (
       Boolean(conflictOverride),
       conflictOverrideReason || null,
       context.user.id,
-      visibility === "private" ? null : cleanText(notes, 2000) || null,
     ],
   )
   const eventId = eventResult.rows[0].id
+  if (visibility !== "private" && notes) await saveEventNotes(client, eventId, notes)
   await replaceEventRooms(client, eventId, roomIds, context.actor.id)
 
   for (const block of structure.blocks) {
@@ -2404,7 +2405,7 @@ const loadEventList = async (
         event.template_version,
         event.title,
         event.description,
-        event.public_notes,
+        (SELECT notes FROM event_public_notes WHERE event_id = event.id) AS public_notes,
         event.location,
         event.start_time,
         event.end_time,
@@ -2521,6 +2522,7 @@ const loadEventDetails = async (
     `
       SELECT
         event.*,
+        (SELECT notes FROM event_public_notes WHERE event_id = event.id) AS public_notes,
         COALESCE(coordinator.name, 'Volunteer Event') AS coordinator_ministry_name,
         template.name AS template_name
       FROM events event
@@ -4286,8 +4288,8 @@ const cloneEvent = async (
   const sourceEventId = cleanText(body.sourceEventId, 100)
   const sourceResult = await client.query(
     previewOnly
-      ? `SELECT * FROM events WHERE id = $1`
-      : `SELECT * FROM events WHERE id = $1 FOR UPDATE`,
+      ? `SELECT e.*, (SELECT notes FROM event_public_notes WHERE event_id = e.id) AS public_notes FROM events e WHERE e.id = $1`
+      : `SELECT e.*, (SELECT notes FROM event_public_notes WHERE event_id = e.id) AS public_notes FROM events e WHERE e.id = $1 FOR UPDATE`,
     [sourceEventId],
   )
   const source = sourceResult.rows[0]
@@ -5986,7 +5988,7 @@ export const updateEvent = async (
 ) => {
   const eventId = cleanText(body.eventId, 100)
   const eventResult = await client.query(
-    `SELECT * FROM events WHERE id = $1 FOR UPDATE`,
+    `SELECT e.*, (SELECT notes FROM event_public_notes WHERE event_id = e.id) AS public_notes FROM events e WHERE e.id = $1 FOR UPDATE`,
     [eventId],
   )
   const event = eventResult.rows[0]
@@ -6141,9 +6143,10 @@ export const updateEvent = async (
       }
       const notes = cleanText(body.notes, 2000) || null
       if (notes !== event.public_notes) {
+        await saveEventNotes(client, event.id, notes)
         await client.query(
-          "UPDATE events SET public_notes = $2, version = version + 1, updated_at = now() WHERE id = $1",
-          [event.id, notes],
+          "UPDATE events SET version = version + 1, updated_at = now() WHERE id = $1",
+          [event.id],
         )
         await writeSchedulingAudit(client, context, {
           action: "event.notes_updated", entityType: "event", entityId: event.id,
@@ -6820,7 +6823,6 @@ export const updateEvent = async (
           SET title = $2,
               description = $3,
               location = $4,
-              public_notes = CASE WHEN $8 = 'private' THEN NULL WHEN $16 THEN $17 ELSE public_notes END,
               start_time = $5,
               end_time = $6,
               participation_type = $7,
@@ -6858,9 +6860,11 @@ export const updateEvent = async (
           allConflicts.length > 0 && conflictOverride,
           conflictOverrideReason,
           context.user.id,
-          Object.hasOwn(body, "notes"), cleanText(body.notes, 2000) || null,
         ],
       )
+      if (visibility === "private" || Object.hasOwn(body, "notes")) {
+        await saveEventNotes(client, affectedEvent.id, visibility === "private" ? null : body.notes)
+      }
       await replaceEventRooms(
         client,
         affectedEvent.id,
@@ -6962,7 +6966,6 @@ export const updateEvent = async (
       SET title = $2,
           description = $3,
           location = $4,
-          public_notes = CASE WHEN $8 = 'private' THEN NULL WHEN $13 THEN $14 ELSE public_notes END,
           start_time = $5,
           end_time = $6,
           participation_type = $7,
@@ -6993,9 +6996,11 @@ export const updateEvent = async (
       conflicts.length > 0 && conflictOverride,
       conflictOverrideReason,
       context.user.id,
-      Object.hasOwn(body, "notes"), cleanText(body.notes, 2000) || null,
     ],
   )
+  if (visibility === "private" || Object.hasOwn(body, "notes")) {
+    await saveEventNotes(client, eventId, visibility === "private" ? null : body.notes)
+  }
   await replaceEventRooms(client, eventId, roomIds, context.actor.id)
   if (["volunteers", "both"].includes(participationType)) {
     await ensureDefaultGeneralVolunteer(client, eventId)

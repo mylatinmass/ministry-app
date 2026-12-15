@@ -44,6 +44,7 @@ const getInvitationByToken = async (client, token, options = {}) => {
       SELECT
         invitation.id,
         invitation.email,
+        invitation.requested_by,
         invitation.invited_user_id,
         invitation.status,
         invitation.expires_at,

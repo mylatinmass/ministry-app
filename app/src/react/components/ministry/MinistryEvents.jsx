@@ -1,3 +1,4 @@
+import { ministryFetch as fetch } from "../../utils/deviceSession"
 import EventNotesField from "./EventNotesField"
 import * as React from "react"
 import {

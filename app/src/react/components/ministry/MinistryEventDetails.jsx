@@ -1,3 +1,4 @@
+import { ministryFetch as fetch } from "../../utils/deviceSession"
 import useVolunteerToggles from "./useVolunteerToggles"
 import EventNotesField from "./EventNotesField"
 import VolunteerEventInfo from "./VolunteerEventInfo"

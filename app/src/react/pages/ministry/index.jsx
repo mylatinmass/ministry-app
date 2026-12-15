@@ -1,3 +1,4 @@
+import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import { Helmet } from "react-helmet"
 import Seo from "../../components/Seo"

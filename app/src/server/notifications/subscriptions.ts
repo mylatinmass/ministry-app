@@ -31,7 +31,8 @@ export const handleSubscriptions = async (request: Request) => {
   if (request.method === "GET") {
     const result = await pool.query(
       `
-        SELECT id, status, user_agent, last_success_at, created_at, updated_at
+        SELECT id, status, user_agent, last_success_at, created_at, updated_at,
+          (SELECT notification_push_enabled FROM ministry_accounts WHERE id=$1) AS enabled
         FROM push_subscriptions
         WHERE account_user_id = $1
         ORDER BY updated_at DESC
@@ -39,6 +40,7 @@ export const handleSubscriptions = async (request: Request) => {
       [accountUserId],
     )
     return json({
+      enabled: Boolean(result.rows[0]?.enabled),
       subscriptions: result.rows.map((row: Record<string, any>) => ({
         id: row.id,
         status: row.status,
@@ -93,6 +95,9 @@ export const handleSubscriptions = async (request: Request) => {
       ],
     )
 
+    if (body.enablePush === true) {
+      await pool.query("UPDATE ministry_accounts SET notification_push_enabled=true WHERE id=$1", [accountUserId])
+    }
     return json({ subscription: result.rows[0] }, 201)
   }
 

@@ -2,7 +2,6 @@ const { Client } = require("pg")
 const { verifyPassword } = require("./passwords")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const {
-  createMinistryToken,
   getMinistryUserByUsername,
   hasMinistryAccess,
   toPublicMinistryUser,
@@ -67,11 +66,15 @@ const handler = async (event) => {
       })
     }
 
-    return jsonResponse(200, {
+    const { issueSession } = require("./helper/device-session")
+    const session = await issueSession(client, user, event.headers, body.remember === true)
+    const response = jsonResponse(200, {
       success: true,
-      token: createMinistryToken(user, jwtSecret, { authMethod: "password" }),
+      token: session.token,
       user: toPublicMinistryUser(user),
     })
+    response.headers["Set-Cookie"] = session.cookie
+    return response
   } catch (error) {
     console.error("Ministries login failed:", error)
     return jsonResponse(500, { message: "Unable to complete login" })

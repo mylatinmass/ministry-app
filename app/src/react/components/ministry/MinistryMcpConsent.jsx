@@ -1,9 +1,11 @@
+import { restoreSession } from "../../utils/deviceSession"
 import * as React from "react"
-import MinistryLogin, { MINISTRY_SESSION_KEY } from "./MinistryLogin"
+import MinistryLogin from "./MinistryLogin"
 import { ministryMcpRequest } from "./MinistryEventAi"
 
 const MinistryMcpConsent = () => {
-  const [authenticated, setAuthenticated] = React.useState(() => Boolean(window.sessionStorage.getItem(MINISTRY_SESSION_KEY)))
+  const [authenticated, setAuthenticated] = React.useState(null)
+  React.useEffect(() => { restoreSession().then(token => setAuthenticated(Boolean(token))).catch(() => setAuthenticated(false)) }, [])
   const [context, setContext] = React.useState(null)
   const [ministryId, setMinistryId] = React.useState("")
   const [busy, setBusy] = React.useState(false)
@@ -36,6 +38,7 @@ const MinistryMcpConsent = () => {
     }
   }
 
+  if (authenticated === null) return <p role="status">Checking sign-in…</p>
   if (!authenticated) return <MinistryLogin passwordOnly onLoginSuccess={() => setAuthenticated(true)} />
   return (
     <main className="mx-auto max-w-xl px-5 py-12">

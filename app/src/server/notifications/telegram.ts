@@ -82,7 +82,7 @@ const authenticate = async (request: Request) => {
 }
 
 const requirePassword = (identity: any) =>
-  identity?.authMethod === "password" && !identity?.isEmailLinkSession
+  ["password", "passkey"].includes(identity?.authMethod) && !identity?.isEmailLinkSession
 
 const audit = (
   identity: any,

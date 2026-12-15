@@ -2,7 +2,6 @@ const { Client } = require("pg")
 const { hashPassword } = require("./passwords")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const {
-  createMinistryToken,
   normalizeUsername,
 } = require("./helper/ministry-auth")
 const {
@@ -161,7 +160,7 @@ const validateAccountFields = (body) => {
   return { username, firstName, lastName, phone, password }
 }
 
-const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAccepted) => {
+const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAccepted, headers) => {
   const initialInvitation = await getInvitationByToken(client, token)
   if (!initialInvitation) return jsonResponse(404, { message: "Invitation not found" })
   if (initialInvitation.status !== "pending") {
@@ -207,6 +206,24 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
       )
       await client.query("COMMIT")
       return jsonResponse(410, { message: "This invitation has expired" })
+    }
+
+    // Only the stored sender and ministry selections authorize this invitation.
+    const ministries = await getInvitationMinistries(client, invitation.id)
+    const authorized = await client.query(
+      `SELECT m.id FROM ministries m
+       JOIN ministry_accounts sender ON sender.id = $1 AND sender.status = 'active'
+       WHERE m.id = ANY($2::UUID[]) AND m.status = 'active'
+         AND (sender.global_role IN ('owner', 'super_admin') OR EXISTS (
+           SELECT 1 FROM ministry_members membership
+           WHERE membership.user_id = sender.id AND membership.ministry_id = m.id
+             AND membership.status = 'active' AND membership.level IN ('owner', 'admin')
+         ))`,
+      [invitation.requested_by, ministries.map(item => item.id)]
+    )
+    if (!ministries.length || authorized.rowCount !== ministries.length) {
+      await client.query("ROLLBACK")
+      return jsonResponse(403, { message: "This invitation is no longer authorized. Ask a ministry admin for a new invitation." })
     }
 
     let userId = invitation.invited_user_id
@@ -334,7 +351,6 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
       [userId]
     )
 
-    const ministries = await getInvitationMinistries(client, invitation.id)
     for (const ministry of ministries) {
       await client.query(
         `
@@ -349,6 +365,7 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
             can_serve = true,
             joined_at = now(),
             updated_at = now()
+          WHERE ministry_members.status <> 'active'
         `,
         [ministry.id, userId]
       )
@@ -429,7 +446,9 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
       message: `Welcome! You joined ${ministries.length} ${
         ministries.length === 1 ? "ministry" : "ministries"
       }`,
-      token: createMinistryToken(user, jwtSecret),
+      ...(needsAccount ? {
+        token: (await require("./helper/device-session").issueSession(client, user, headers, false)).token,
+      } : {}),
     })
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {})
@@ -482,7 +501,7 @@ const handler = async (event, onMembershipAccepted) => {
       return await declineInvitation(client, token)
     }
     if (body.action === "accept") {
-      return await acceptInvitation(client, token, body, jwtSecret, onMembershipAccepted)
+      return await acceptInvitation(client, token, body, jwtSecret, onMembershipAccepted, event.headers)
     }
     return jsonResponse(400, { message: "Choose accept or decline" })
   } catch (error) {

@@ -1,3 +1,4 @@
+import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
@@ -21,29 +22,40 @@ const isStandalone = () =>
   window.navigator.standalone === true
 
 const PushNotifications = React.forwardRef(function PushNotifications(
-  { controllerOnly = false, onConnectionChange, onMessageChange },
+  { dashboard = false, controllerOnly = false, onConnectionChange, onMessageChange },
   ref,
 ) {
   const [status, setStatus] = React.useState("checking")
   const [message, setMessage] = React.useState("")
 
+  const [guide, setGuide] = React.useState(false)
+  const guideRef = React.useRef(null)
   React.useEffect(() => {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      setStatus("unsupported")
-      return
+    if (guide) guideRef.current?.scrollIntoView({ block: "center", behavior: "smooth" })
+  }, [guide])
+  React.useEffect(() => {
+    let active = true
+    const inspect = async () => {
+      if (isIos() && !isStandalone()) return "install"
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !window.Notification) return "unsupported"
+      const registration = await navigator.serviceWorker.getRegistration("/")
+      const subscription = await registration?.pushManager.getSubscription()
+      const id = localStorage.getItem(subscriptionStorageKey)
+      if (!subscription || !id || Notification.permission !== "granted") return "disabled"
+      const response = await fetch(getFunctionEndpoint("push/subscriptions"), {
+        headers: { Authorization: "Bearer " + sessionStorage.getItem(MINISTRY_SESSION_KEY) },
+      })
+      if (!response.ok) throw new Error()
+      const data = await response.json()
+      const connected = data.subscriptions.some(item => item.id === id && item.status === "active")
+      return connected && data.enabled ? "enabled" : "disabled"
     }
-
-    navigator.serviceWorker
-      .getRegistration("/")
-      .then((registration) => registration?.pushManager.getSubscription())
-      .then((subscription) => {
-        const connected = Boolean(subscription)
-        setStatus(connected ? "enabled" : "disabled")
-        if (connected) onConnectionChange?.(true)
-      })
-      .catch(() => {
-        setStatus("disabled")
-      })
+    inspect().then(next => {
+      if (!active) return
+      setStatus(next)
+      onConnectionChange?.(next === "enabled")
+    }).catch(() => { if (active) setStatus("disabled") })
+    return () => { active = false }
   }, [onConnectionChange])
 
   const saveSubscription = async (subscription) => {
@@ -54,7 +66,7 @@ const PushNotifications = React.forwardRef(function PushNotifications(
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(subscription.toJSON()),
+      body: JSON.stringify({ ...subscription.toJSON(), enablePush: true }),
     })
     const result = await response.json()
     if (!response.ok) {
@@ -66,15 +78,23 @@ const PushNotifications = React.forwardRef(function PushNotifications(
   const enable = async () => {
     setMessage("")
     if (isIos() && !isStandalone()) {
-      setMessage(
-        "On iPhone or iPad, first add this Ministry app to your Home Screen, open it there, and then enable notifications.",
-      )
+      setGuide(true)
+      return
+    }
+    if (!window.Notification || !navigator.serviceWorker || !window.PushManager) {
+      setMessage("Open this page in a browser that supports notifications, such as Chrome on Android.")
+      return
+    }
+    if (Notification.permission === "denied") {
+      setMessage(isIos()
+        ? "Open Settings → Notifications → Ministries, turn on Allow Notifications, then try again."
+        : "Notifications are blocked. Allow notifications for this site in your browser settings, then try again.")
       return
     }
 
     setStatus("working")
     try {
-      const permission = await window.Notification.requestPermission()
+      const permission = Notification.permission === "granted" ? "granted" : await window.Notification.requestPermission()
       if (permission !== "granted") {
         throw new Error("Notification permission was not granted.")
       }
@@ -103,7 +123,7 @@ const PushNotifications = React.forwardRef(function PushNotifications(
 
       await saveSubscription(subscription)
       setStatus("enabled")
-      onConnectionChange?.(true)
+      onConnectionChange?.(true, true)
       setMessage("Notifications are enabled on this device.")
     } catch (error) {
       setStatus("disabled")
@@ -140,6 +160,7 @@ const PushNotifications = React.forwardRef(function PushNotifications(
       await subscription?.unsubscribe()
       window.localStorage.removeItem(subscriptionStorageKey)
       setStatus("disabled")
+      onConnectionChange?.(false)
       setMessage("Notifications are disabled on this device.")
     } catch (error) {
       setStatus("enabled")
@@ -181,7 +202,20 @@ const PushNotifications = React.forwardRef(function PushNotifications(
     if (message) onMessageChange?.(message)
   }, [message, onMessageChange])
 
+  if (guide) return (
+    <section ref={guideRef} className="mt-4 rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm text-gray-800">
+      <h3 className="font-semibold">Set up notifications on iPhone or iPad</h3>
+      <ol className="my-3 list-decimal space-y-2 pl-5">
+        <li>Open this site in Safari and tap Share (the square with an up arrow).</li>
+        <li>Choose <strong>Add to Home Screen</strong>. If you see <strong>Open as Web App</strong>, leave it on. Tap <strong>Add</strong>.</li>
+        <li>Open <strong>Ministries</strong> from your Home Screen and sign in if asked.</li>
+        <li>Tap <strong>Set up notifications</strong> on the dashboard, then <strong>Allow</strong>.</li>
+      </ol>
+      <button type="button" onClick={() => setGuide(false)} className="font-semibold text-[#6f4f34]">Close instructions</button>
+    </section>
+  )
   if (controllerOnly) return null
+  if (dashboard && (status === "checking" || status === "unsupported" || (status === "enabled" && !message))) return null
 
   if (status === "checking") {
     return <p className="mt-4 text-sm text-gray-500">Checking this device...</p>
@@ -215,7 +249,7 @@ const PushNotifications = React.forwardRef(function PushNotifications(
             ? "UPDATING..."
             : status === "enabled" || status === "testing"
               ? "Disable notifications"
-              : "Enable notifications"}
+              : "Set up notifications"}
         </button>
         {(status === "enabled" || status === "testing") && (
           <button

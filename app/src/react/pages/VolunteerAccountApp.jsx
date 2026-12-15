@@ -1,3 +1,4 @@
+import { ministryFetch as fetch } from "../utils/deviceSession"
 import * as React from "react"
 import { Link } from "../compat/gatsby"
 import Layout from "../components/Layout"

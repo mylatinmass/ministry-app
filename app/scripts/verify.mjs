@@ -825,7 +825,7 @@ assert.match(
 )
 assert.match(loginLinkRequest, /created_at > now\(\) - INTERVAL '60 seconds'/)
 assert.match(loginLinkResponse, /\["owner", "super_admin"\]\.includes/)
-assert.match(loginLinkResponse, /authMethod: "email_link"/)
+assert.match(loginLinkResponse, /issueSession.*false, "email_link", 4/)
 assert.match(
   accessRequestMigration,
   /CREATE TABLE IF NOT EXISTS ministry_access_requests/
@@ -838,7 +838,7 @@ assert.match(
   /listPendingAccessRequests\(client, user\)/
 )
 assert.match(ministryMembers, /approve_access_request/)
-assert.match(ministryLogin, /authMethod: "password"/)
+assert.match(ministryLogin, /issueSession\(client, user, event.headers, body.remember === true/)
 assert.match(ministryLoginUi, /EMAIL ME A SIGN-IN LINK/)
 assert.match(ministryMembers, /context\.isEmailLinkSession/)
 assert.match(membershipReview, /identity\.authMethod !== "password"/)
@@ -1445,7 +1445,7 @@ assert.doesNotMatch(volunteerSignupPage, /result\.prefill/)
 assert.doesNotMatch(volunteerSignupPage, /Sign in with password or one-time link/)
 assert.match(volunteerAccountInvitation, /Password must be at least 8 characters/)
 assert.doesNotMatch(volunteerAccountInvitation, /invitation:\s*\{[\s\S]*?email:\s*row\.email/)
-assert.match(volunteerAccountInvitation, /createMinistryToken/)
+assert.match(volunteerAccountInvitation, /issueSession/)
 assert.match(volunteerAccountPage, /We already collected your profile information/)
 assert.match(authWithVolunteers, /is_volunteer_profile/)
 assert.match(loginLinkWithVolunteers, /u\.is_volunteer_profile = true/)

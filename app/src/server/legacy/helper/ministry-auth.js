@@ -87,6 +87,8 @@ const createMinistryToken = (user, secret, options = {}) =>
   jwt.sign(
     {
       scope: MINISTRY_TOKEN_SCOPE,
+      sid: options.sessionId,
+      remembered: Boolean(options.remembered),
       actorUserId: user.id,
       activeProfileUserId: options.activeProfileUserId || user.id,
       userId: user.id,
@@ -129,7 +131,14 @@ const getMinistryIdentityContext = async (client, payload) => {
     client,
     payload.actorUserId || payload.userId
   )
-  if (!actor) return null
+  if (!actor || !payload.sid) return null
+  const { stamp } = require("./device-session")
+  const session = (await client.query(
+    `SELECT s.password_stamp, a.password_hash, s.verified_at
+     FROM ministry_device_sessions s JOIN ministry_accounts a ON a.id=s.account_id
+     WHERE s.id=$1 AND s.account_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now()`,
+    [payload.sid, actor.id])).rows[0]
+  if (!session || session.password_stamp !== stamp(session.password_hash)) return null
   const authMethod = payload.authMethod || "password"
   if (
     authMethod === "email_link" &&
@@ -144,6 +153,7 @@ const getMinistryIdentityContext = async (client, payload) => {
     return {
       actor,
       user: actor,
+      verifiedAt: session.verified_at,
       isManagedProfile: false,
       authMethod,
       isEmailLinkSession: authMethod === "email_link",
@@ -171,6 +181,7 @@ const getMinistryIdentityContext = async (client, payload) => {
   return {
     actor,
     user,
+    verifiedAt: session.verified_at,
     isManagedProfile: true,
     managedProfileId: relationshipResult.rows[0].id,
     authMethod,
@@ -188,6 +199,8 @@ const toPublicMinistryUser = (user) => ({
 })
 
 module.exports = {
+  devices: require("./device-session"),
+  verifyPassword: require("../passwords").verifyPassword,
   createMinistryToken,
   getAuthorizedMinistryUserById,
   getMinistryIdentityContext,

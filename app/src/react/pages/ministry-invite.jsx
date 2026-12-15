@@ -1,3 +1,4 @@
+import { ministryFetch as fetch } from "../utils/deviceSession"
 import * as React from "react"
 import { Link } from "../compat/gatsby"
 import { Helmet } from "react-helmet"
@@ -256,7 +257,7 @@ const MinistryInvitePage = ({ location }) => {
               {intent === "decline" ? (
                 <div className="mt-8 rounded-xl border border-gray-200 bg-gray-50 p-5 text-center">
                   <h2 className="font-semibold text-gray-900">Decline this invitation?</h2>
-                  <p className="mt-2 text-sm leading-relaxed text-gray-600">This will decline every ministry listed above. This decision cannot be changed with this email.</p>
+                  <p className="mt-2 text-sm leading-relaxed text-gray-600">This will decline every ministry listed above. This invitation cannot be used again.</p>
                   <div className="mt-5 flex flex-col justify-center gap-3 sm:flex-row">
                     <button type="button" onClick={() => setIntent("accept")} className="rounded-lg border border-gray-300 bg-white px-5 py-2 font-semibold text-gray-700">Go back</button>
                     <button type="submit" disabled={isSubmitting} className="rounded-lg bg-gray-700 px-5 py-2 font-semibold text-white disabled:opacity-50">{isSubmitting ? "Declining..." : "Confirm decline"}</button>
@@ -265,7 +266,7 @@ const MinistryInvitePage = ({ location }) => {
               ) : invitation.accountRequired ? (
                 <div className="mt-8">
                   <h2 className="mt-6 century-font text-2xl text-gray-900">Create your account</h2>
-                  <p className="mt-1 text-sm text-gray-500">Every field is required. Your username must be unique and at least 4 characters.</p>
+                  <p className="mt-1 text-sm text-gray-500">Your invitation is already approved. Create your account to join immediately.</p>
                   <div className="mt-5 grid gap-4 sm:grid-cols-2">
                     <label className="text-sm font-semibold text-gray-700">First name<input name="firstName" value={form.firstName} onChange={updateField} required autoComplete="given-name" className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" />{fieldErrors.firstName && <span className="mt-1 block text-xs font-normal text-red-600">{fieldErrors.firstName}</span>}</label>
                     <label className="text-sm font-semibold text-gray-700">Last name<input name="lastName" value={form.lastName} onChange={updateField} required autoComplete="family-name" className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" />{fieldErrors.lastName && <span className="mt-1 block text-xs font-normal text-red-600">{fieldErrors.lastName}</span>}</label>
@@ -273,7 +274,7 @@ const MinistryInvitePage = ({ location }) => {
                     <label className="text-sm font-semibold text-gray-700">Username<input name="username" value={form.username} onChange={updateField} onBlur={checkUsername} minLength={4} maxLength={40} required autoComplete="username" aria-describedby="invite-username-help" className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /><span id="invite-username-help" className={`mt-1 block min-h-5 text-xs font-normal ${usernameState.available === true ? "text-green-700" : usernameState.available === false ? "text-red-600" : "text-gray-500"}`}>{usernameState.message || "4–40 characters; no spaces or email address"}</span></label>
                     <label className="text-sm font-semibold text-gray-700 sm:col-span-2">Password<input name="password" type="password" value={form.password} onChange={updateField} minLength={8} required autoComplete="new-password" className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /><span className={`mt-1 block text-xs font-normal ${fieldErrors.password ? "text-red-600" : "text-gray-500"}`}>{fieldErrors.password || "At least 8 characters"}</span></label>
                   </div>
-                  <button type="submit" disabled={isSubmitting || usernameState.available === false || usernameState.checking} className="mt-6 w-full rounded-xl bg-[#896542] px-6 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{isSubmitting ? "Creating account..." : "Create account and accept"}</button>
+                  <button type="submit" disabled={isSubmitting || usernameState.available === false || usernameState.checking} className="mt-6 w-full rounded-xl bg-[#896542] px-6 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{isSubmitting ? "Creating account..." : "Create account and join"}</button>
                   <button type="button" onClick={() => setIntent("decline")} className="mt-3 w-full py-2 text-sm font-semibold text-gray-500 hover:text-gray-800">Decline instead</button>
                 </div>
               ) : (

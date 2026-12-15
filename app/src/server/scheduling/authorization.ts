@@ -6,7 +6,7 @@ export type MinistryIdentityContext = {
   user: Record<string, any>
   isManagedProfile: boolean
   managedProfileId?: string
-  authMethod: "password" | "email_link"
+  authMethod: "password" | "passkey" | "email_link"
   isEmailLinkSession: boolean
 }
 

@@ -1,4 +1,9 @@
 type LegacyAuth = {
+  devices: typeof import("./legacy/helper/device-session.js")
+  verifyPassword: (password: string, hash: string) => Promise<boolean>
+  createMinistryToken: (user: any, secret: string, options: any) => string
+  getAuthorizedMinistryUserById: (client: any, id: string) => Promise<any>
+  toPublicMinistryUser: (user: any) => any
   getMinistryIdentityContext: (
     client: any,
     payload: any,

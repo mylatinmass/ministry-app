@@ -1,0 +1,126 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import { isoCBOR } from "@simplewebauthn/server/helpers"
+import { createHash, generateKeyPairSync, randomBytes, sign, randomUUID } from "node:crypto"
+import { createRequire } from "node:module"
+import ts from "typescript"
+import pg from "pg"
+
+const require = createRequire(import.meta.url)
+const auth = require("../src/server/legacy/helper/ministry-auth.js")
+const { hashPassword } = require("../src/server/legacy/passwords.js")
+process.env.JWT_SECRET_KEY = randomUUID()
+delete process.env.MINISTRY_AUTH_ORIGIN
+delete process.env.VERCEL_ENV
+const origin = "https://ministry.test"
+const account = randomUUID(), child = randomUUID()
+const headers = { "user-agent": "iPhone Safari" }
+const db = process.env.MINISTRY_TEST_SOCKET
+test("device sessions, step-up, profile checks and WebAuthn challenges", { skip: !db }, async t => {
+  assert.match(db, /^\/private\/tmp\/ministry-test-[a-zA-Z0-9]+$/)
+  const pool = new pg.Pool({ host: db, database: "postgres", user: "ministry_test", port: 55488 })
+  t.after(() => pool.end())
+  const source = await readFile("src/server/device-security.ts", "utf8")
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const handlers = {}
+  const dependencies = {
+    "./database": { getPool: () => pool },
+    "./legacy-auth": { getLegacyAuth: async () => auth },
+    "./request": { json: (data, status=200, headers={}) => Response.json(data, { status, headers }) },
+  }
+  new Function("exports", "require", js)(handlers, name => dependencies[name] || require(name))
+  await pool.query(`
+    CREATE TABLE ministry_accounts(id UUID PRIMARY KEY, password_hash TEXT, username TEXT, first_name TEXT, last_name TEXT, email TEXT, global_role TEXT, appearance_theme TEXT, status TEXT, is_volunteer_profile BOOL);
+    CREATE TABLE ministries(id UUID, status TEXT);
+    CREATE TABLE ministry_members(user_id UUID, ministry_id UUID, status TEXT);
+    CREATE TABLE managed_profiles(id UUID DEFAULT gen_random_uuid(),guardian_user_id UUID,child_user_id UUID,status TEXT);`)
+  await pool.query(await readFile("migrations/20261214_02_device_sessions.sql", "utf8"))
+  const password = randomUUID()
+  await pool.query("INSERT INTO ministry_accounts(id,username,status,global_role,password_hash) VALUES ($1,'parent','active','super_admin',$3), ($2,'child','active','regular',NULL)", [account,child,await hashPassword(password)])
+  await pool.query("INSERT INTO managed_profiles(guardian_user_id,child_user_id,status) VALUES ($1,$2,'active')", [account,child])
+  const request = (action, token, cookie, body={}, from=origin) => new Request(origin+"/api/device-security", {method:"POST", headers: {origin:from, "content-type":"application/json", ...(token ? { authorization:"Bearer "+token }:{}), ...(cookie ? {cookie}: {})},body:JSON.stringify({action,...body})})
+  const call = (...args) => handlers.deviceSecurity(request(...args))
+  await pool.query("ALTER TABLE ministry_accounts ADD COLUMN notification_push_enabled BOOLEAN DEFAULT false, ADD COLUMN notification_reminders_enabled BOOLEAN DEFAULT false")
+  const pushSchema = (await readFile("migrations/20260723_01_add_push_reminders.sql", "utf8")).split("CREATE TABLE IF NOT EXISTS ministry_reminders")[0]
+  await pool.query(pushSchema.replaceAll("STRING", "TEXT"))
+  const push = {}
+  const pushSource = await readFile("src/server/notifications/subscriptions.ts", "utf8")
+  const pushCode = ts.transpileModule(pushSource, { compilerOptions: { esModuleInterop:true, module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022 } }).outputText
+  const pushDependencies = {
+    "../database": dependencies["./database"], "../request": dependencies["./request"],
+    "../ministry-identity": { getAuthenticatedIdentity: async () => ({actor:{id:account}}) },
+  }
+  new Function("exports","require",pushCode)(push, name => pushDependencies[name] || require(name))
+  const connect = async (endpoint, enablePush) => push.handleSubscriptions(new Request(origin+"/api/push/subscriptions",{
+    method:"POST", body: JSON.stringify({endpoint,keys:{auth:"test",p256dh:"test"},enablePush}),
+  }))
+  assert.equal((await connect("https://example.test/one",false)).status,201)
+  const getDevices = async () => (await push.handleSubscriptions(new Request(origin+"/api/push/subscriptions"))).json()
+  assert.equal((await getDevices()).enabled,false)
+  assert.equal((await connect("https://example.test/two",true)).status,201)
+  assert.equal((await getDevices()).enabled,true)
+  assert.equal((await getDevices()).subscriptions.length,2)
+  assert.equal((await pool.query("SELECT notification_reminders_enabled AS enabled FROM ministry_accounts WHERE id=$1",[account])).rows[0].enabled,false)
+  const login = await auth.devices.issueSession(pool,{id:account},headers,true)
+  const payload = auth.getMinistryTokenPayload({headers:{authorization:"Bearer "+login.token}}, process.env.JWT_SECRET_KEY)
+  assert.equal(payload.exp-payload.iat,900)
+  assert.match(login.cookie,/Max-Age=2592000; Path=\/; HttpOnly; Secure; SameSite=Strict/)
+  const cookie = login.cookie.split(";")[0]
+  assert.equal((await call("refresh",null,cookie,{},"https://other.test")).status,403)
+  assert.equal((await call("refresh",null,cookie,{profileId:randomUUID()})).status,401)
+  const refreshed = await call("refresh",null,cookie,{profileId:child})
+  assert.equal(refreshed.status,200)
+  const next = refreshed.headers.get("set-cookie").split(";")[0]
+  assert.notEqual(next,cookie)
+  const childToken = (await refreshed.json()).token
+  assert.equal((await call("list",childToken)).status,403)
+  assert.equal((await call("refresh",null,cookie)).status,409)
+  const options = await (await call("register-options",login.token)).json()
+  assert.equal(options.options.authenticatorSelection.userVerification,"required")
+  assert.equal((await call("register-finish",login.token,null,{challengeId:options.challengeId,credential:{id:"invalid"}})).status,400)
+  assert.equal((await pool.query("SELECT * FROM ministry_webauthn_challenges")).rowCount,0)
+  // Exercise the actual verifier with a local, user-verified test authenticator.
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+  const jwk = publicKey.export({ format: "jwk" })
+  const hash = data => createHash("sha256").update(data).digest()
+  const encode = bytes => Buffer.from(bytes).toString("base64url")
+  const credentialId = randomBytes(32)
+  const key = isoCBOR.encode(new Map([[1,2],[3,-7],[-1,1],[-2,new Uint8Array(Buffer.from(jwk.x,"base64url"))],[-3,new Uint8Array(Buffer.from(jwk.y,"base64url"))]]))
+  const rp = hash("ministry.test")
+  const base = { id: encode(credentialId), rawId: encode(credentialId), type: "public-key", clientExtensionResults: {} }
+  const challenge = await (await call("register-options",login.token)).json()
+  const clientData = (type, options) => Buffer.from(JSON.stringify({type, challenge:options.challenge, origin}))
+  const attested = Buffer.concat([rp, Buffer.from([69,0,0,0,0]), Buffer.alloc(16), Buffer.from([0,32]), credentialId, key])
+  const attestation = isoCBOR.encode(new Map([["fmt","none"],["attStmt",new Map()],["authData",new Uint8Array(attested)]]))
+  const registration = await call("register-finish",login.token,null,{
+    challengeId:challenge.challengeId,
+    credential:{...base,response:{clientDataJSON:encode(clientData("webauthn.create",challenge.options)),attestationObject:encode(attestation)}},
+  })
+  assert.equal(registration.status,200)
+  const signIn = await (await call("login-options")).json()
+  const data = clientData("webauthn.get", signIn.options)
+  const assertion = Buffer.concat([rp,Buffer.from([5,0,0,0,1])])
+  const signature = sign("sha256",Buffer.concat([assertion,hash(data)]),privateKey)
+  const finish = {challengeId:signIn.challengeId,remember:true,credential:{...base,response:{
+    clientDataJSON:encode(data),authenticatorData:encode(assertion),signature:encode(signature),userHandle:encode(account),
+  }}}
+  const signedIn = await call("login-finish",null,null,finish)
+  assert.equal(signedIn.status,200)
+  assert.equal((await signedIn.json()).user.id,account)
+  assert.equal((await call("login-finish",null,null,finish)).status,400)
+  assert.equal((await call("remove-key",login.token,null,{id:base.id})).status,200)
+  assert.equal((await pool.query("SELECT id FROM ministry_passkeys")).rowCount,0)
+  await pool.query("UPDATE ministry_device_sessions SET verified_at=now()-interval '6 minutes'")
+  assert.equal((await handlers.requireRecentVerification("ministry-members",request("set_role",login.token))).status,428)
+  assert.equal((await call("verify",login.token,null,{password})).status,200)
+  assert.equal(await handlers.requireRecentVerification("ministry-members",request("set_role",login.token)),undefined)
+  assert.equal((await call("revoke",login.token,null,{id:payload.sid})).status,200)
+  assert.equal((await call("refresh",null,next)).status,401)
+  assert.equal(await auth.getMinistryIdentityContext(pool,payload),null)
+  const shared = await auth.devices.issueSession(pool,{id:account},headers,false)
+  assert.match(shared.cookie,/Max-Age=0/)
+  assert.equal((await call("list",shared.token)).status,200)
+  await pool.query("UPDATE ministry_accounts SET password_hash='changed' WHERE id=$1",[account])
+  assert.equal((await call("list",shared.token)).status,401)
+})

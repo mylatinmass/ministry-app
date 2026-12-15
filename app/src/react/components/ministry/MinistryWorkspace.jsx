@@ -1,3 +1,4 @@
+import { ministryFetch as fetch } from "../../utils/deviceSession"
 import { PendingAccessBadge, usePendingAccessCount } from "./MinistryAccessRequests"
 import * as React from "react"
 import { Link } from "../../compat/gatsby"

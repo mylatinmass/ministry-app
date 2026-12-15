@@ -5,7 +5,6 @@ const {
 } = require("./helper/klaviyo-profile-sync")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const {
-  createMinistryToken,
   normalizeUsername,
 } = require("./helper/ministry-auth")
 const { hashInvitationToken } = require("./helper/ministry-invitations")
@@ -176,7 +175,7 @@ const handler = async (event) => {
         success: true,
         status: "accepted",
         message: "Your independent account is ready. Your full ministry history was preserved.",
-        token: createMinistryToken(userResult.rows[0], jwtSecret),
+        token: (await require("./helper/device-session").issueSession(client, { id: userResult.rows[0].id, username: userResult.rows[0].username, global_role: userResult.rows[0].global_role }, event.headers, false)).token,
       })
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {})

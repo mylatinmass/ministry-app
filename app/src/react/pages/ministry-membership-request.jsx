@@ -1,3 +1,5 @@
+import { restoreSession } from "../utils/deviceSession"
+import { ministryFetch as fetch } from "../utils/deviceSession"
 import * as React from "react"
 import { Link } from "../compat/gatsby"
 import { Helmet } from "react-helmet"
@@ -58,6 +60,7 @@ const MembershipRequestPage = ({ location }) => {
     setIsSubmitting(true)
     setMessage("")
     try {
+      await restoreSession()
       const response = await fetch(getFunctionEndpoint("ministry-membership-request-response"), {
         method: "POST",
         headers: {

@@ -1354,6 +1354,9 @@ const handler = async (event, notifyAdmins) => {
         success: true,
         token: createMinistryToken(context.actor, jwtSecret, {
           activeProfileUserId: profileId,
+          sessionId: payload.sid,
+          remembered: payload.remembered,
+          expiresIn: Math.max(1, payload.exp - Math.floor(Date.now() / 1000)),
           authMethod: context.authMethod,
         }),
         activeProfile: {

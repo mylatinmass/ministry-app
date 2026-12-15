@@ -1,3 +1,5 @@
+import PrivateInviteLink from "./PrivateInviteLink"
+import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import {
   ArrowLeftIcon,
@@ -75,6 +77,7 @@ const MinistryGlobalMembers = () => {
   const [selectedMemberId, setSelectedMemberId] = React.useState(null)
   const [inviteOpen, setInviteOpen] = React.useState(false)
   const [memberView, setMemberView] = React.useState("all")
+  const [privateInvite, setPrivateInvite] = React.useState(null)
   const [inviteEmail, setInviteEmail] = React.useState("")
   const [inviteMinistryIds, setInviteMinistryIds] = React.useState([])
   const [addMinistryId, setAddMinistryId] = React.useState("")
@@ -164,7 +167,8 @@ const MinistryGlobalMembers = () => {
     }
   }
 
-  const sendInvitationRequest = async ({ email, ministryIds }) => {
+  const sendInvitationRequest = async ({ email, ministryIds, delivery }) => {
+    setPrivateInvite(null)
     setMessage("")
     setErrorMessage("")
     setIsSaving(true)
@@ -175,12 +179,14 @@ const MinistryGlobalMembers = () => {
         body: JSON.stringify({
           email,
           ministryIds,
+          delivery,
         }),
       })
       const result = await response.json()
       if (!response.ok) {
         throw new Error(result.message || "Unable to send invitation")
       }
+      if (result.invitationUrl) setPrivateInvite({ email, url: result.invitationUrl, expiresAt: result.expiresAt })
       setMessage(result.message)
       await loadMembers()
       return true
@@ -196,6 +202,7 @@ const MinistryGlobalMembers = () => {
     event.preventDefault()
     const sent = await sendInvitationRequest({
       email: inviteEmail,
+      delivery: event.nativeEvent.submitter?.value === "link" ? "link" : "email",
       ministryIds: inviteMinistryIds,
     })
     if (sent) {
@@ -648,6 +655,7 @@ const MinistryGlobalMembers = () => {
       {notice}
       {memberView === "all" && (
       <section className="bg-white">
+        {privateInvite && <PrivateInviteLink privateInvite={privateInvite} onDismiss={() => setPrivateInvite(null)} />}
         {inviteOpen && (
           <form onSubmit={sendInvitation} className="mb-4 space-y-3 bg-white">
             <h3 className="font-semibold text-gray-900">Send a private Ministry invitation</h3>
@@ -684,7 +692,11 @@ const MinistryGlobalMembers = () => {
               className="inline-flex items-center gap-2 rounded-lg bg-[#896542] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               <EnvelopeIcon className="size-4" />
-              Send invitation
+              Email invitation
+            </button>
+            <button type="submit" value="link" disabled={isSaving || !inviteMinistryIds.length}
+              className="ml-2 rounded-lg border border-[#896542] px-4 py-2 text-sm font-semibold text-[#6f4f34] disabled:opacity-50">
+              Create private invite link
             </button>
           </form>
         )}

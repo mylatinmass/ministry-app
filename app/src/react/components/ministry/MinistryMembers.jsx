@@ -1,3 +1,5 @@
+import PrivateInviteLink from "./PrivateInviteLink"
+import { ministryFetch as fetch } from "../../utils/deviceSession"
 import MinistryInviteLink from "./MinistryInviteLink"
 import * as React from "react"
 import {
@@ -82,6 +84,8 @@ const ReliabilityBadge = ({ reliability, compact = false }) => {
 
 const MinistryMembers = ({ data, activeAction }) => {
   const [memberData, setMemberData] = React.useState(null)
+  const [privateInvite, setPrivateInvite] = React.useState(null)
+  React.useEffect(() => { setPrivateInvite(null) }, [data.ministry.id, data.user.id, activeAction.id])
   const [email, setEmail] = React.useState("")
   const [selectedMinistryIds, setSelectedMinistryIds] = React.useState([
     data.ministry.id,
@@ -185,6 +189,8 @@ const MinistryMembers = ({ data, activeAction }) => {
 
   const sendInvitation = async (event) => {
     event.preventDefault()
+    const delivery = event.nativeEvent.submitter?.value === "link" ? "link" : "email"
+    setPrivateInvite(null)
     setIsSubmitting(true)
     setMessage("")
     setErrorMessage("")
@@ -196,13 +202,14 @@ const MinistryMembers = ({ data, activeAction }) => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ email, ministryIds: selectedMinistryIds }),
+        body: JSON.stringify({ email, ministryIds: selectedMinistryIds, delivery }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.message || "Unable to send invitation")
       const skipped = result.skippedMinistries?.length
         ? ` Already a member of: ${result.skippedMinistries.join(", ")}.`
         : ""
+      if (result.invitationUrl) setPrivateInvite({ email, url: result.invitationUrl, expiresAt: result.expiresAt })
       setMessage(`${result.message}.${skipped}`)
       setEmail("")
       await loadMembers()
@@ -493,7 +500,7 @@ const MinistryMembers = ({ data, activeAction }) => {
         </div>
       )}
 
-      {memberData.accessCode && ["roster", "add-member", "member-access"].includes(activeAction.id) && (
+      {memberData.accessCode && ["roster", "member-access"].includes(activeAction.id) && (
         <MinistryInviteLink key={memberData.accessCode} code={memberData.accessCode} onSave={updateMembership} />
       )}
 
@@ -508,7 +515,7 @@ const MinistryMembers = ({ data, activeAction }) => {
               <h3 className="century-font text-2xl text-gray-900">Invite a member</h3>
             </div>
             <p className="mt-2 text-sm leading-relaxed text-gray-500">
-              One private email will include every selected ministry. Membership begins only after the recipient accepts.
+              You’re approving this person now. Send an email or create a private link to share with them. They join the selected ministries when they create their account or accept with an existing account.
             </p>
             <label className="mt-5 block text-sm font-semibold text-gray-700">
               Email address
@@ -549,10 +556,18 @@ const MinistryMembers = ({ data, activeAction }) => {
               className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#896542] px-5 py-3 font-semibold text-white hover:bg-[#6f4f34] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             >
               <EnvelopeIcon className="size-5" />
-              {isSubmitting ? "Sending invitation..." : "Send invitation"}
+              {isSubmitting ? "Preparing…" : "Email invitation"}
+            </button>
+            <button type="submit" value="link" disabled={isSubmitting || !selectedMinistryIds.length}
+              className="mt-3 w-full rounded-xl border border-[#896542] px-5 py-3 font-semibold text-[#6f4f34] disabled:opacity-50 sm:ml-3 sm:w-auto">
+              Create private invite link
             </button>
           </fieldset>
         </form>
+      )}
+
+      {activeAction.id === "add-member" && privateInvite && (
+        <PrivateInviteLink privateInvite={privateInvite} onDismiss={() => setPrivateInvite(null)} />
       )}
 
       {activeAction.id === "levels" && (
@@ -1160,7 +1175,7 @@ const MinistryMembers = ({ data, activeAction }) => {
                   {memberData.accessRequests?.length ? memberData.accessRequests.map((request) => (
                     <article key={request.id} className="rounded-xl border border-[#e6ddd4] bg-[#faf8f5] p-4">
                       <p className="font-semibold text-gray-900">{request.firstName} {request.lastName}</p>
-                      {request.ministryName && <p className="mt-1 text-sm text-gray-600">{request.ministryName} invite link</p>}
+                      {request.ministryName && <p className="mt-1 text-sm text-gray-600">{request.ministryName} request link</p>}
                       {request.eventTitle && <p className="mt-1 text-sm text-gray-600">{request.eventTitle}</p>}
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button type="button" onClick={() => updateMembership({ action: "approve_access_request", requestId: request.id })} className="rounded-lg bg-[#896542] px-3 py-2 text-xs font-semibold text-white">{request.hasExistingAccount ? "Approve membership" : "Approve and send invitation"}</button>

@@ -1,3 +1,4 @@
+import { deviceSecurity, requireRecentVerification } from "../../server/device-security"
 import type { APIRoute } from "astro"
 import { assertMinistryDatabaseIsolation } from "../../server/database"
 import { runLegacyHandler } from "../../server/legacy-router"
@@ -33,9 +34,18 @@ export const prerender = false
 
 const route: APIRoute = async ({ params, request }) => {
   const path = (params.path || "").replace(/^\/+|\/+$/g, "")
+  if (!path.startsWith("mcp") || ["mcp/approval", "mcp/consent"].includes(path)) {
+    await assertMinistryDatabaseIsolation()
+    if (path === "device-security") return deviceSecurity(request)
+    const verification = await requireRecentVerification(path, request)
+    if (verification) return verification
+  }
+  if (path === "ministry-login") {
+    if (request.headers.get("origin") !== new URL(request.url).origin ||
+        !request.headers.get("content-type")?.startsWith("application/json")) return json({ message: "Invalid sign-in request." }, 403)
+  }
   if (path === "mcp") return handleMinistryMcp(request)
   if (path.startsWith("mcp/")) return handleMinistryMcp(request, path.slice(4))
-  await assertMinistryDatabaseIsolation()
 
   if (path === "push/vapid-public-key" && request.method === "GET") {
     return handleVapidPublicKey()

@@ -42,7 +42,7 @@ const handler = async (event) => {
     const context = await getMinistryIdentityContext(client, payload)
     if (!context)
       return jsonResponse(401, { message: "Ministry access is inactive" })
-    if (context.authMethod !== "password") {
+    if (context.authMethod !== "password" && context.authMethod !== "passkey") {
       return jsonResponse(403, {
         message:
           "Sign in with your username and password to manage members.",

@@ -640,6 +640,7 @@ const createInvitation = async (
   body,
   accessReview
 ) => {
+  const directLink = !accessReview && body.delivery === "link"
   const requestedUserId = body.userId?.toString().trim() || ""
   let email = normalizeEmail(body.email)
   const requestedIds = Array.from(
@@ -717,6 +718,11 @@ const createInvitation = async (
   if (existingUser?.status === "inactive") {
     return jsonResponse(409, {
       message: "This account is inactive and cannot be invited",
+    })
+  }
+  if (directLink && existingUser && (!existingUser.username || !existingUser.password_hash)) {
+    return jsonResponse(409, {
+      message: "This email is already linked to a profile. Send the invitation by email so the recipient can verify ownership.",
     })
   }
   const activeResult = existingUser
@@ -812,6 +818,7 @@ const createInvitation = async (
         beforeData: null,
         afterData: {
           invitedUserId: existingUser?.id || null,
+          delivery: directLink ? "link" : "email",
           status: "pending",
           expiresAt,
         },
@@ -822,6 +829,16 @@ const createInvitation = async (
   } catch (error) {
     await client.query("ROLLBACK")
     throw error
+  }
+
+  if (directLink) {
+    return jsonResponse(201, {
+      success: true,
+      invitationUrl: buildInvitationUrl(event, token, "accept"),
+      expiresAt,
+      message: "Private invitation ready. No email was sent",
+      skippedMinistries: selectedMinistries.filter(item => activeIds.has(item.id)).map(item => item.name),
+    })
   }
 
   try {
@@ -961,11 +978,12 @@ const manageInvitation = async (
       `
         UPDATE ministry_invitations
         SET token_hash = $2,
+            requested_by = $4,
             expires_at = $3,
             updated_at = now()
         WHERE id = $1 AND status = 'pending'
       `,
-      [invitationId, hashInvitationToken(token), expiresAt]
+      [invitationId, hashInvitationToken(token), expiresAt, user.id]
     )
     await sendMinistryInvitationEmail({
       email: invitation.email,
@@ -1874,22 +1892,11 @@ const updateMembership = async (
     const approvalMinistryId = action === "approve_access_request"
       ? accessRequest.source_ministry_id || ministryId || accessRequest.ministry_id
       : null
-    let invitationMinistries = managedMinistries
+    const invitationMinistries = managedMinistries
     if (eventMinistries.length) {
       if (approvalMinistryId && !eventMinistries.includes(approvalMinistryId)) {
         return jsonResponse(403, { message: "Choose a ministry associated with this event" })
       }
-      const creatorMinistry = accessRequest.event_id && approvalMinistryId
-        ? await client.query(
-            `SELECT id, name, slug FROM ministries
-             WHERE id = $1 AND status = 'active'
-               AND EXISTS (SELECT 1 FROM events WHERE id = $2 AND created_by = $3)`,
-            [approvalMinistryId, accessRequest.event_id, user.id]
-          )
-        : { rows: [] }
-      invitationMinistries = [...managedMinistries, ...creatorMinistry.rows.filter(
-        (ministry) => !canManageMinistry(managedMinistries, ministry.id)
-      )]
     }
     if (action === "approve_access_request" &&
         !canManageMinistry(invitationMinistries, approvalMinistryId)) {
@@ -2783,7 +2790,6 @@ const handler = async (event) => {
         const requests = await listPendingAccessRequests(client, user)
         if (!requests.length) return jsonResponse(200, { requests: [] })
         const managed = await getManagedMinistries(client, user)
-        const ministries = await client.query("SELECT id, name FROM ministries WHERE status = 'active' ORDER BY name")
         return jsonResponse(200, { requests: requests.map((request) => ({
           id: request.id, firstName: request.first_name, lastName: request.last_name,
           eventTitle: request.event_title, eventId: request.event_id,
@@ -2794,15 +2800,14 @@ const handler = async (event) => {
           ministries: request.source_ministry_id
             ? managed.filter((ministry) => ministry.id === request.source_ministry_id)
             : request.event_ministry_ids?.length
-            ? ministries.rows.filter((ministry) => request.event_ministry_ids.includes(ministry.id) &&
-                (request.event_created_by === user.id || canManageMinistry(managed, ministry.id)))
+            ? managed.filter((ministry) => request.event_ministry_ids.includes(ministry.id))
             : managed,
         })) })
       }
       const ministryId = event.queryStringParameters?.ministryId?.toString()
       if (!ministryId)
         return jsonResponse(400, { message: "Ministry is required" })
-      return await listMembers(client, user, ministryId, context.authMethod === "password")
+      return await listMembers(client, user, ministryId, ["password", "passkey"].includes(context.authMethod))
     }
 
     if (context.isEmailLinkSession) {

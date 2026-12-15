@@ -1,3 +1,6 @@
+import PushNotifications from "./PushNotifications"
+import { signOutDevice } from "../../utils/deviceSession"
+import { ministryFetch as fetch } from "../../utils/deviceSession"
 import MinistryAccessRequests, { PendingAccessBadge, usePendingAccessCount } from "./MinistryAccessRequests"
 import * as React from "react"
 import { Link } from "../../compat/gatsby"
@@ -998,10 +1001,9 @@ const MinistryHomeWorkspace = ({ data }) => {
     window.location.assign("/")
   }
 
-  const signOut = () => {
-    window.sessionStorage.removeItem(MINISTRY_SESSION_KEY)
-    window.sessionStorage.removeItem("ministry_visible_profile_ids")
-    window.dispatchEvent(new Event("ministry-session-expired"))
+  const signOut = async () => {
+    try { await signOutDevice() }
+    catch { window.alert("Could not sign out. Check your connection and try again.") }
   }
 
   const returnToGuardian = () => {
@@ -1201,6 +1203,7 @@ const MinistryHomeWorkspace = ({ data }) => {
             )}
           </div>
         </section>
+        {!data.isManagedProfile && <PushNotifications dashboard />}
         <div className="grid gap-5 lg:grid-cols-[0.7fr_1.3fr]">
           <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#896542]">

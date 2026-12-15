@@ -1,6 +1,6 @@
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
-const { createMinistryToken, hasMinistryAccess, toPublicMinistryUser } = require("./helper/ministry-auth")
+const { hasMinistryAccess, toPublicMinistryUser } = require("./helper/ministry-auth")
 const { hashLoginLinkToken } = require("./helper/ministry-login-links")
 
 const jsonResponse = (statusCode, body) => ({
@@ -52,7 +52,7 @@ const handler = async (event) => {
     await client.query("COMMIT")
     return jsonResponse(200, {
       success: true,
-      token: createMinistryToken(user, jwtSecret, { authMethod: "email_link", expiresIn: "4h" }),
+      token: (await require("./helper/device-session").issueSession(client, { id: user.id, username: user.username, global_role: user.global_role }, event.headers, false, "email_link", 4)).token,
       user: toPublicMinistryUser(user),
     })
   } catch (error) {

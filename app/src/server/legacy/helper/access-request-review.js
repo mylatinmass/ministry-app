@@ -57,7 +57,7 @@ const listPendingAccessRequests = async (client, user, { countOnly = false } = {
       LEFT JOIN events event ON event.id = request.source_event_id
       LEFT JOIN ministries requested_ministry ON requested_ministry.id = request.source_ministry_id
       WHERE request.status = 'pending' AND (
-        $2::BOOL OR event.created_by = $1 OR EXISTS (
+        $2::BOOL OR EXISTS (
           SELECT 1 FROM ministry_members membership
           JOIN ministries ministry ON ministry.id = membership.ministry_id
           WHERE membership.user_id = $1

@@ -1,7 +1,7 @@
 const { Client } = require("pg")
 const { hashPassword } = require("./passwords")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
-const { createMinistryToken, toPublicMinistryUser } = require("./helper/ministry-auth")
+const { toPublicMinistryUser } = require("./helper/ministry-auth")
 const { hashVolunteerInvitationToken } = require("./helper/volunteer-account-invitations")
 
 const jsonResponse = (statusCode, body) => ({
@@ -82,7 +82,7 @@ const handler = async (event) => {
       success: true,
       status: "accepted",
       message: "Your volunteer account is ready",
-      token: createMinistryToken(user, jwtSecret, { authMethod: "password" }),
+      token: (await require("./helper/device-session").issueSession(client, { id: user.id, username: user.username, global_role: user.global_role }, event.headers, false)).token,
       user: toPublicMinistryUser(user),
     })
   } catch (error) {

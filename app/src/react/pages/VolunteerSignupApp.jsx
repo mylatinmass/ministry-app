@@ -1,3 +1,5 @@
+import { restoreSession } from "../utils/deviceSession"
+import { ministryFetch as fetch } from "../utils/deviceSession"
 import useVolunteerToggles from "../components/ministry/useVolunteerToggles"
 import VolunteerEventInfo from "../components/ministry/VolunteerEventInfo"
 import * as React from "react"
@@ -57,6 +59,7 @@ const VolunteerSignupApp = ({ code }) => {
     let active = true
     const load = async () => {
       try {
+        await restoreSession()
         const url = new URL(getFunctionEndpoint("volunteer-signup"), window.location.origin)
         url.searchParams.set("code", code)
         const response = await fetch(url, { headers: signupHeaders() })

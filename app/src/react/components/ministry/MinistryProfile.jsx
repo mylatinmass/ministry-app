@@ -1,3 +1,5 @@
+import DeviceSecurity from "./DeviceSecurity"
+import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import { Link } from "../../compat/gatsby"
 import {
@@ -220,6 +222,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
   const [activeProfileSection, setActiveProfileSection] = React.useState("account")
   const [testingChannel, setTestingChannel] = React.useState("")
   const [channelTestMessage, setChannelTestMessage] = React.useState("")
+  const [devicePushConnected, setDevicePushConnected] = React.useState(false)
   const pushNotificationsRef = React.useRef(null)
   const telegramNotificationsRef = React.useRef(null)
   const familyProfileColors = React.useMemo(
@@ -260,7 +263,8 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
     setDraft(updateTelegramState)
   }, [])
 
-  const handlePushConnectionChange = React.useCallback((connected) => {
+  const handlePushConnectionChange = React.useCallback((connected, enabled) => {
+    setDevicePushConnected(connected)
     const updatePushState = (current) =>
       current
         ? {
@@ -269,9 +273,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
               ...current.notificationConnections,
               push: connected,
             },
-            notificationChannels: connected
-              ? current.notificationChannels
-              : { ...current.notificationChannels, push: false },
+            notificationChannels: enabled ? { ...current.notificationChannels, push: true } : current.notificationChannels,
           }
         : current
     setProfile(updatePushState)
@@ -855,6 +857,8 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
       </section>
       )}
 
+      {activeProfileSection === "account" && !profile.isManagedProfile && <DeviceSecurity />}
+
       {activeProfileSection === "notifications" && (
       <section className="border-b border-gray-100 py-4 sm:py-5">
         <ProfileSectionHeading
@@ -899,7 +903,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 {notificationChannelOptions.map(([key, label, Icon]) => {
                   const selected = Boolean(draft.notificationChannels?.[key])
-                  const connected = key === "email"
+                  const connected = key === "push" ? devicePushConnected : key === "email"
                     ? Boolean(profile.notificationConnections?.email) &&
                       normalizeEmailConnection(draft.email) ===
                         normalizeEmailConnection(profile.email)
@@ -964,7 +968,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
                             ? "Sending…"
                             : connected
                               ? "Send test"
-                              : "Connect"}
+                              : key === "push" ? "Set up notifications" : "Connect"}
                         </button>
                       </div>
                     </div>

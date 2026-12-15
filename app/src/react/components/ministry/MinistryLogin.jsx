@@ -1,3 +1,4 @@
+import { security } from "../../utils/deviceSession"
 import * as React from "react"
 import { Link } from "../../compat/gatsby"
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
@@ -10,6 +11,7 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
   const requestAccessUrl = eventId
     ? `/access-request?event=${encodeURIComponent(eventId)}`
     : "/access-request"
+  const [remember, setRemember] = React.useState(false)
   const [username, setUsername] = React.useState("")
   const [password, setPassword] = React.useState("")
   const [errorMessage, setErrorMessage] = React.useState("")
@@ -27,7 +29,7 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
       const response = await fetch(getFunctionEndpoint("ministry-login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, remember }),
       })
       const result = await response.json()
 
@@ -45,6 +47,22 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  const loginWithPasskey = async () => {
+    setIsSubmitting(true)
+    setErrorMessage("")
+    try {
+      const { startAuthentication } = await import("@simplewebauthn/browser")
+      const { options, challengeId } = await security("login-options")
+      const credential = await startAuthentication({ optionsJSON: options })
+      const result = await security("login-finish", { challengeId, credential, remember })
+      sessionStorage.setItem(MINISTRY_SESSION_KEY, result.token)
+      sessionStorage.removeItem("ministry_visible_profile_ids")
+      onLoginSuccess(result.user)
+    } catch (error) {
+      setErrorMessage(error.name === "NotAllowedError" ? "Passkey sign-in cancelled." : error.message)
+    } finally { setIsSubmitting(false) }
   }
 
   const handleLinkRequest = async (event) => {
@@ -100,6 +118,10 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
             required
           />
         </label>
+        <label className="flex items-start gap-2 text-sm text-gray-700">
+          <input type="checkbox" className="mt-1 accent-orange-500" checked={remember} onChange={event => setRemember(event.target.checked)} />
+          <span>Remember this device for 30 days<span className="block text-xs text-gray-500">Leave unchecked on shared devices.</span></span>
+        </label>
         <button
           type="submit"
           disabled={isSubmitting}
@@ -107,6 +129,9 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
         >
           {isSubmitting ? "CHECKING..." : "LOGIN WITH PASSWORD"}
         </button>
+        {typeof window !== "undefined" && window.PublicKeyCredential && (
+          <button type="button" disabled={isSubmitting} onClick={loginWithPasskey} className="rounded-lg border border-[#896542] py-2 font-semibold text-[#6f4f34]">Sign in with a passkey</button>
+        )}
         </form>
         {!passwordOnly && (
           <>
@@ -115,7 +140,7 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
             </div>
             <form onSubmit={handleLinkRequest} className="flex w-full flex-col gap-4">
               <p className="text-center text-sm text-gray-500">
-                Members and registered volunteers may receive a private, one-time sign-in link. Super Admin and Owner accounts must use a password.
+                Members and registered volunteers may receive a private, one-time sign-in link. Super Admin and Owner accounts must use a password or passkey.
               </p>
               <label className="w-full">
                 <span className="mb-1 block text-sm text-gray-600">Email</span>

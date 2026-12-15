@@ -11,7 +11,7 @@ export default function MinistryInviteLink({ code, onSave }) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url)
-      setCopyMessage("Invite link copied.")
+      setCopyMessage("Request link copied.")
     } catch {
       setCopyMessage("Select the link above to copy it.")
     }
@@ -30,13 +30,13 @@ export default function MinistryInviteLink({ code, onSave }) {
 
   return (
     <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-      <h3 className="century-font text-2xl text-gray-900">Ministry invite link</h3>
+      <h3 className="century-font text-2xl text-gray-900">Public access request link</h3>
       <p className="mt-2 text-sm text-gray-600">
-        Share this link so people can request to join this ministry. Approved applicants join when they accept the email invitation.
+        Share this publicly when people need approval. To invite someone directly, use Invite a member under Add member.
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <a className="break-all text-sm font-semibold text-[#896542] underline" href={url} target="_blank" rel="noreferrer">{url}</a>
-        <button type="button" onClick={copy} className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold">Copy invite link</button>
+        <button type="button" onClick={copy} className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold">Copy request link</button>
         {copyMessage && <span role="status" className="text-sm text-gray-600">{copyMessage}</span>}
       </div>
       <form onSubmit={save} className="mt-4 flex flex-wrap items-end gap-2">
@@ -48,7 +48,7 @@ export default function MinistryInviteLink({ code, onSave }) {
         </label>
         <button type="submit" disabled={saving || !editedCode || editedCode === code}
           className="rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
-          {saving ? "Saving…" : "Save new link"}
+          {saving ? "Saving…" : "Save request link"}
         </button>
       </form>
       <p className="mt-2 text-sm text-gray-600">Saving a new ending expires the old link. Requests already received stay in the queue.</p>

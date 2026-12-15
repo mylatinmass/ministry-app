@@ -1,3 +1,4 @@
+import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
 

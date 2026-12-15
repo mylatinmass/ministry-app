@@ -101,7 +101,7 @@ const handler = async (event) => {
     const identity = await getMinistryIdentityContext(client, payload)
     if (
       !identity ||
-      identity.authMethod !== "password" ||
+      (identity.authMethod !== "password" && identity.authMethod !== "passkey") ||
       identity.actor.id !== context.reviewer_user_id
     ) {
       return jsonResponse(403, {

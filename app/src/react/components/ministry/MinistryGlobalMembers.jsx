@@ -706,17 +706,19 @@ const MinistryGlobalMembers = ({ onOpenProfile }) => {
           </form>
         )}
 
-        <label className="relative block">
-          <span className="sr-only">Search members</span>
-          <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-3.5 size-5 text-gray-400" />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search members"
-            className="h-12 w-full rounded-xl border border-gray-200 pl-10 pr-3 text-sm outline-none focus:border-[#896542]"
-          />
-        </label>
-        <MemberSort value={memberOrder} onChange={setMemberOrder} />
+        <div className="flex items-center gap-1 sm:gap-3">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">Search members</span>
+            <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-3.5 hidden size-5 text-gray-400 sm:block" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search"
+              className="h-12 w-full rounded-xl border border-gray-200 px-2 sm:pl-10 sm:pr-3 text-sm outline-none focus:border-[#896542]"
+            />
+          </label>
+          <MemberSort value={memberOrder} onChange={setMemberOrder} />
+        </div>
       </section>
       )}
 

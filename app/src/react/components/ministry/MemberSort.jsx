@@ -1,3 +1,4 @@
+import { ArrowDownIcon, ArrowUpIcon } from "@heroicons/react/24/outline"
 import * as React from "react"
 
 const names = new Intl.Collator("en", { sensitivity: "base" })
@@ -19,19 +20,35 @@ export function sortMembers(members, order) {
   return rows.map(row => row.member)
 }
 
+function orderFor(field, down) {
+  const descending = field === "date" ? down : !down
+  return field + (descending ? "Desc" : "Asc")
+}
+
 export default function MemberSort({ value, onChange }) {
+  const field = value.replace(/(Asc|Desc)$/, "")
+  const down = value === orderFor(field, true)
+  const Arrow = down ? ArrowDownIcon : ArrowUpIcon
+  const direction = field === "date"
+    ? (down ? "Newest first" : "Oldest first")
+    : (down ? "A to Z" : "Z to A")
+
   return (
-    <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-700">
-      Sort by
-      <select value={value} onChange={event => onChange(event.target.value)}
-        className="min-h-11 min-w-0 rounded-xl border border-gray-200 bg-white px-3 text-sm font-normal">
-        <option value="dateDesc">Join date · Newest first</option>
-        <option value="dateAsc">Join date · Oldest first</option>
-        <option value="firstAsc">First name · A–Z</option>
-        <option value="firstDesc">First name · Z–A</option>
-        <option value="lastAsc">Last name · A–Z</option>
-        <option value="lastDesc">Last name · Z–A</option>
-      </select>
-    </label>
+    <div className="flex shrink-0 items-center gap-1 text-sm text-gray-700 sm:gap-2">
+      <label className="flex items-center gap-2">
+        <span className="sr-only font-semibold sm:not-sr-only">Sort by</span>
+        <select value={field} onChange={event => onChange(orderFor(event.target.value, down))}
+          className="h-12 rounded-xl border border-gray-200 bg-white px-2 text-sm sm:px-3">
+          <option value="date">Join date</option>
+          <option value="first">First name</option>
+          <option value="last">Last name</option>
+        </select>
+      </label>
+      <button type="button" aria-label={direction + ". Reverse sort order"}
+        onClick={() => onChange(orderFor(field, !down))}
+        className="grid h-12 w-11 place-items-center rounded-xl border border-gray-200 bg-white hover:bg-gray-50">
+        <Arrow aria-hidden="true" className="size-5" />
+      </button>
+    </div>
   )
 }

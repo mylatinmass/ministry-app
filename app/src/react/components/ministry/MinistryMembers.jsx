@@ -1067,19 +1067,24 @@ const MinistryMembers = ({ data, activeAction }) => {
             )}
             <div className="grid gap-3 sm:grid-cols-2">
               {sortMembers(memberData.members, memberOrder).map((member) => (
-                <button
+                <div
                   key={member.id}
-                  type="button"
-                  onClick={() => setSelectedMemberId(member.id)}
-                  aria-pressed={selectedMemberId === member.id}
-                  className={`flex w-full flex-wrap items-center gap-2 rounded-2xl border bg-white px-4 py-4 text-left shadow-sm transition hover:border-[#C1A387] hover:shadow-md ${
+                  className={`relative flex w-full flex-wrap items-center gap-2 rounded-2xl border bg-white px-4 py-4 text-left shadow-sm transition hover:border-[#C1A387] hover:shadow-md ${
                     selectedMemberId === member.id
                       ? "border-[#896542] ring-2 ring-[#f4ede6]"
                       : "border-gray-100"
                   }`}
                 >
+                  <button type="button" onClick={() => setSelectedMemberId(member.id)}
+                    aria-label={`Manage ${member.firstName} ${member.lastName}`}
+                    aria-pressed={selectedMemberId === member.id}
+                    className="absolute inset-0 rounded-2xl" />
                   <span className="min-w-28 flex-1 truncate font-semibold text-gray-900">
-                    {member.firstName} {member.lastName}
+                    {member.userId === data.user.id ? (
+                      <a href="/?section=profile" className="relative inline-block py-1 text-orange-700 hover:underline">
+                        {member.firstName} {member.lastName}
+                      </a>
+                    ) : `${member.firstName} ${member.lastName}`}
                   </span>
                   <NewMemberBadge membership={member} />
                   <span className="shrink-0 rounded-full bg-[#f4ede6] px-2.5 py-1 text-xs font-semibold text-[#896542]">
@@ -1088,7 +1093,7 @@ const MinistryMembers = ({ data, activeAction }) => {
                   <span className="max-w-36 shrink-0 truncate rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
                     {member.highestLevelName || "No level"}
                   </span>
-                </button>
+                </div>
               ))}
             </div>
             {selectedMemberId && (() => {

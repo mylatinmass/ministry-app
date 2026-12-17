@@ -122,6 +122,7 @@ const handler = async (event) => {
           WITH eligible_users AS (
             SELECT DISTINCT
               user_account.id,
+              user_account.created_at,
               user_account.first_name,
               user_account.last_name,
               user_account.global_role,
@@ -159,6 +160,7 @@ const handler = async (event) => {
           )
           SELECT
             user_account.id AS user_id,
+            user_account.created_at AS account_created_at,
             user_account.first_name,
             user_account.last_name,
             user_account.global_role,
@@ -345,6 +347,7 @@ const handler = async (event) => {
       if (!membersById.has(row.user_id)) {
         membersById.set(row.user_id, {
           id: row.user_id,
+          joinedAt: row.account_created_at,
           firstName: row.first_name,
           lastName: row.last_name,
           globalRole: row.global_role,

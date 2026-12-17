@@ -2,16 +2,10 @@ import * as React from "react"
 
 const names = new Intl.Collator("en", { sensitivity: "base" })
 
-export function latestMembership(member) {
-  if (!member.memberships) return member
-  return member.memberships.reduce((latest, item) =>
-    Date.parse(item.joinedAt) > (Date.parse(latest?.joinedAt) || -Infinity) ? item : latest, null)
-}
-
 export function sortMembers(members, order) {
   const first = order.startsWith("first")
   const direction = order.endsWith("Desc") ? -1 : 1
-  const rows = members.map(member => ({ member, date: Date.parse(latestMembership(member)?.joinedAt) }))
+  const rows = members.map(member => ({ member, date: Date.parse(member.joinedAt) }))
   rows.sort(({ member: a, date: left }, { member: b, date: right }) => {
     if (order.startsWith("date")) {
       if (Number.isNaN(left) !== Number.isNaN(right)) return Number.isNaN(left) ? 1 : -1

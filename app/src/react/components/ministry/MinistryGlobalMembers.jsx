@@ -1,4 +1,4 @@
-import MemberSort, { sortMembers, latestMembership } from "./MemberSort"
+import MemberSort, { sortMembers } from "./MemberSort"
 import NewMemberBadge from "./NewMemberBadge"
 import PrivateInviteLink from "./PrivateInviteLink"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
@@ -73,7 +73,7 @@ const channelReadiness = (channel, settings) => {
   }
 }
 
-const MinistryGlobalMembers = () => {
+const MinistryGlobalMembers = ({ onOpenProfile }) => {
   const [data, setData] = React.useState(null)
   const [query, setQuery] = React.useState("")
   const [memberOrder, setMemberOrder] = React.useState("lastAsc")
@@ -790,21 +790,32 @@ const MinistryGlobalMembers = () => {
       {memberView === "all" && (
       <section className="bg-white">
         <div className="divide-y divide-gray-100">
-          {filteredMembers.map((member) => (
-            <button
-              key={member.id}
-              type="button"
-              onClick={data.canManage ? () => {
-                setSelectedMemberId(member.id)
-                setMessage("")
-                setErrorMessage("")
-              } : undefined}
-              className={`w-full px-1 py-3 text-left font-semibold text-gray-900 ${data.canManage ? "transition hover:bg-[#faf8f5]" : "cursor-default"}`}
-            >
-              {member.firstName} {member.lastName}{" "}
-              {data.canManage && <NewMemberBadge membership={latestMembership(member)} />}
-            </button>
-          ))}
+          {filteredMembers.map((member) => {
+            const isSelf = member.id === data.currentUserId
+            const manage = () => {
+              setSelectedMemberId(member.id)
+              setMessage("")
+              setErrorMessage("")
+            }
+            return (
+              <div key={member.id} className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!isSelf && !data.canManage}
+                  onClick={isSelf ? onOpenProfile : manage}
+                  className={`min-w-0 flex-1 px-1 py-3 text-left font-semibold enabled:hover:bg-[#faf8f5] disabled:cursor-default ${isSelf ? "text-orange-700 hover:underline" : "text-gray-900"}`}
+                >
+                  {member.firstName} {member.lastName}{" "}
+                  {data.canManage && <NewMemberBadge membership={member} />}
+                </button>
+                {isSelf && data.canManage && (
+                  <button type="button" onClick={manage} className="px-2 py-3 text-sm font-semibold text-[#6f4f34] hover:underline">
+                    Manage
+                  </button>
+                )}
+              </div>
+            )
+          })}
           {!filteredMembers.length && (
             <p className="p-8 text-center text-gray-500">No members match this search.</p>
           )}

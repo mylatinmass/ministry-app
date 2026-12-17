@@ -1360,7 +1360,7 @@ const MinistryHomeWorkspace = ({ data }) => {
     content = (
       <>
         <MinistryAccessRequests count={pendingAccessCount} />
-        <MinistryGlobalMembers />
+        <MinistryGlobalMembers onOpenProfile={() => selectSection("profile")} />
       </>
     )
   } else if (sectionId === "profile") {

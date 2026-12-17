@@ -12,6 +12,9 @@ import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
 import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
 import useAccessibleDialog from "../../hooks/useAccessibleDialog"
 import PrioryScheduleSettings from "./PrioryScheduleSettings"
+import MinistryEvents from "./MinistryEvents"
+
+const createRecurringEvent = { id: "add-event", label: "Create recurring event", recurringOnly: true }
 
 const emptyObservance = {
   id: "",
@@ -146,9 +149,10 @@ const Field = ({ field, value, templates, disabled, onChange }) => {
   )
 }
 
-const ChapelSettings = () => {
+const ChapelSettings = ({ user, ministries }) => {
   const [data, setData] = React.useState(null)
   const [settings, setSettings] = React.useState(null)
+  const [showRecurringEvent, setShowRecurringEvent] = React.useState(false)
   const [editing, setEditing] = React.useState(false)
   const [observance, setObservance] = React.useState(null)
   const closeObservance = React.useCallback(() => setObservance(null), [])
@@ -214,6 +218,18 @@ const ChapelSettings = () => {
     )
   }
 
+  if (showRecurringEvent && ministries.length) {
+    return (
+      <div className="space-y-4">
+        <button type="button" onClick={() => setShowRecurringEvent(false)}
+          className="min-h-10 rounded-lg px-2 text-sm font-semibold text-[#6f4f34] hover:bg-gray-50">
+          Back to Chapel Settings
+        </button>
+        <MinistryEvents data={{ ministry: ministries[0], user }} ministries={ministries} activeAction={createRecurringEvent} />
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
       {(message || errorMessage) && (
@@ -227,6 +243,16 @@ const ChapelSettings = () => {
         >
           {errorMessage || message}
         </p>
+      )}
+
+      {ministries.length > 0 && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <h2 className="century-font text-2xl text-gray-950">Recurring events</h2>
+          <button type="button" onClick={() => setShowRecurringEvent(true)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34]">
+            <PlusIcon className="size-5" /> Create recurring event
+          </button>
+        </section>
       )}
 
       <PrioryScheduleSettings />

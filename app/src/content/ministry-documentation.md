@@ -299,8 +299,8 @@ Admin only: 1. Open Events and select an event owned by a ministry you administe
 
 ### How to
 
-1. Open the applicable ministry, then Members.
-2. Open the Levels action.
+1. Open the applicable ministry.
+2. Select Settings → Levels.
 3. Add a level name and optional badge icon.
 4. Drag levels or use the move controls to place them from least to most capable.
 5. Assign each member's highest level.
@@ -533,7 +533,7 @@ Automatic behavior: 1. Open an event date that has Ordo data.
 
 ### How to
 
-1. Open Templates and create or edit a template.
+1. Open Settings → Templates and create or edit a template.
 2. Add the ministry as a participating ministry.
 3. Leave the ministry’s responsibility list empty.
 4. Save the template.
@@ -562,8 +562,8 @@ Automatic behavior: 1. Open an event date that has Ordo data.
 
 ### How to
 
-1. Templates.
-2. Add/Edit Template.
+1. Open Settings → Templates.
+2. Select Create or edit.
 3. connect each current ministry. Add required positions, optional staffing defaults, or no positions. Ministry admins manage their own blocks; apply the template when creating an event.
 
 ## Use template positions in a new event
@@ -624,8 +624,8 @@ Automatic behavior: 1. Open an event date that has Ordo data.
 
 ### How to
 
-Admin only: 1. Open the ministry and select Templates.
-2. Select New.
+Admin only: 1. Open the ministry and select Settings → Templates.
+2. Select Create or edit.
 3. Enter the template name, description, coordinating ministry, participating ministries, and responsibilities.
 4. Save the template.
 5. Use Edit, Duplicate, Archive, or Restore from the template list as needed.
@@ -637,7 +637,7 @@ Admin only: 1. Open the ministry and select Templates.
 
 ### How to
 
-Admin only: 1. Open Templates and create/edit a template, or open an event and select Responsibilities > Edit.
+Admin only: 1. Open Settings → Templates and create/edit a template, or open an event and select Responsibilities > Edit.
 2. Add a responsibility.
 3. Choose Position, Food Need, Task, or Time Slot.
 4. Set quantity, timing, instructions, volunteer rules, owning ministry, and required level as applicable.
@@ -1067,7 +1067,7 @@ Admin only: 1. Open Members, then All Members.
 
 ### How to
 
-Admin only: 1. Open Templates and create or edit a template.
+Admin only: 1. Open Settings → Templates and create or edit a template.
 2. Choose the coordinating ministry.
 3. Add each participating ministry as a separate ministry block.
 4. Enter that ministry's instructions and responsibilities.
@@ -1701,7 +1701,7 @@ No member action is required.
 ### How to
 
 1. Open a ministry you administer.
-2. Use the overview cards for Upcoming Events, Serving Members, Open Roles, and Active Templates.
+2. Use the overview cards for Upcoming Events, Serving Members, and Open Roles. To manage templates, open Settings → Templates.
 3. Select a card to open its detailed list.
 4. Review the upcoming-event and template summaries for the next action.
 
@@ -1724,7 +1724,7 @@ No member action is required.
 
 ### How to
 
-1. Open Templates and create or edit a template.
+1. Open Settings → Templates and create or edit a template.
 2. Add a participating ministry from the current-ministry list.
 3. Configure its responsibilities and required levels.
 4. If validation highlights a field, read the inline explanation.
@@ -1883,7 +1883,7 @@ Admin only: 1. Open the event.
 
 ### How to
 
-1. Open Templates or Event Details.
+1. Open Settings → Templates or Event Details.
 2. Select Add Responsibility.
 3. Enter the special position and owning ministry.
 4. Add the required ministry level or qualification.
@@ -1950,9 +1950,9 @@ Admin only: 1. Open an event that includes several ministries.
 
 Ministry Admin or Super Admin:
 1. Open the Ministry workspace.
-2. Select Upcoming Events, Serving Members, Open Roles, or Templates.
+2. Select Upcoming Events, Serving Members, or Open Roles.
 3. Review the filtered list opened by that summary action.
-4. On mobile, use the same four actions in the compact navigation area.
+4. On mobile, use the same actions in the compact navigation area.
 5. Return to the Ministry overview to choose another section.
 
 ## Update an assignment automatically when an accepted substitute takes over
@@ -2012,7 +2012,7 @@ Operational setup:
 
 ### How to
 
-1. Open Members, Open Roles, or Templates.
+1. Open Members, Open Roles, or Settings → Templates.
 2. Watch for the skeleton cards or rows while data is loading.
 3. Wait for the requested records to replace the skeletons.
 4. If the skeleton remains indefinitely, refresh the page and try again.
@@ -2676,7 +2676,7 @@ Admin only: 1. Open the administered ministry and select Members, then Roster.
 
 ### How to
 
-Admin only: 1. Open Members and select Member Access.
+Admin only: 1. Open Settings → Roles.
 2. Member access permits normal ministry participation; Admin access permits ministry management.
 3. Serving levels, groups, verification, and responsibility requirements determine eligibility.
 4. Do not grant Admin access merely to make someone eligible to serve.
@@ -2688,7 +2688,7 @@ Admin only: 1. Open Members and select Member Access.
 
 ### How to
 
-Admin only: 1. Open Members and select Member Access.
+Admin only: 1. Open Settings → Roles.
 2. Select the member whose verification status is authorized for review.
 3. Mark the profile verified according to chapel policy.
 4. The shield indicates verification status but does not display private background details.
@@ -2700,7 +2700,7 @@ Admin only: 1. Open Members and select Member Access.
 
 ### How to
 
-Admin only: 1. Open Members and select Member Access.
+Admin only: 1. Open Settings → Roles.
 2. Select the member and choose the approved serving level.
 3. Review any responsibility requirements affected by the change.
 4. Save the access update after confirming the correct ministry.
@@ -2712,7 +2712,7 @@ Admin only: 1. Open Members and select Member Access.
 
 ### How to
 
-Admin only: 1. Open Members and review Levels & Capabilities and Member Access.
+Admin only: 1. Open Settings and review Levels and Roles.
 2. Levels are ordered qualifications where a higher level includes lower capabilities.
 3. Groups are named collections used for organization or responsibility requirements.
 4. A member may have both a serving level and one or more groups.
@@ -2724,7 +2724,7 @@ Admin only: 1. Open Members and review Levels & Capabilities and Member Access.
 
 ### How to
 
-Admin only: 1. Open Members and select Member Access.
+Admin only: 1. Open Settings → Roles.
 2. Select the member and review minimum, maximum, and cross-ministry frequency values.
 3. Enter only limits approved for that profile and ministry.
 4. Save the member update and review the next automatic schedule for the effect.
@@ -2797,7 +2797,7 @@ Admin only: 1. Open the recurring event and choose Edit.
 
 ### How to
 
-Admin only: 1. Open Templates and edit the reusable template.
+Admin only: 1. Open Settings → Templates and edit the reusable template.
 2. Review the impact preview if you remove a staffed position or change its assignment mode.
 3. Confirm the affected assignments only if those cancellations are intended, then save.
 4. Review the future events linked to that template. For a change to just one event, edit that event directly.

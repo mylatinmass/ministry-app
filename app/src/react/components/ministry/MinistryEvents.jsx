@@ -315,6 +315,9 @@ const previewRepeatingDates = (form) => {
 
 const eventFormForAction = (action) => {
   const form = initialForm(action?.date)
+  if (action?.recurringOnly) {
+    return { ...form, recurrenceFrequency: "monthly_nth_weekday", recurrenceWeekday: 0 }
+  }
   return action?.mcpDraft ? applyMcpEventDraft(form, action.mcpDraft) : form
 }
 
@@ -389,7 +392,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     closeConflictPreview,
   )
   const [conflictReason, setConflictReason] = React.useState("")
-  const [creatingRepeatingEvent, setCreatingRepeatingEvent] = React.useState(false)
+  const creatingRepeatingEvent = isNewEvent && form.recurrenceFrequency !== "none"
   const [message, setMessage] = React.useState("")
   const [errorMessage, setErrorMessage] = React.useState("")
   const [prioryOverview, setPrioryOverview] = React.useState(null)
@@ -471,7 +474,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     )
     setMessage("")
     setErrorMessage("")
-  }, [activeAction.id, activeAction.event, activeAction.date, activeAction.mcpDraft])
+  }, [activeAction.id, activeAction.event, activeAction.date, activeAction.mcpDraft, activeAction.recurringOnly])
 
   React.useEffect(() => {
     if (
@@ -804,7 +807,6 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
 
   const editEvent = (event) => {
     const recurrence = event.recurrence_rule || {}
-    setCreatingRepeatingEvent(false)
     setForm({
       ...initialForm(),
       eventId: event.id,
@@ -850,11 +852,11 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     }
     setMessage(result.message)
     if (body.mcpDraftId) onMcpDraftPublished?.()
-    setForm(initialForm())
+    setForm(eventFormForAction(activeAction.recurringOnly ? activeAction : null))
     setConflictPreview(null)
     setConflictReason("")
-    setCreatingRepeatingEvent(false)
-    await loadData()
+    if (activeAction.recurringOnly) window.dispatchEvent(new Event("ministry-events-updated"))
+    else await loadData()
     return true
   }
 
@@ -1208,7 +1210,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                   ? "Modify event"
                   : form.sourceEventId
                     ? "Copy event"
-                    : "Create event"}
+                    : activeAction.label || "Create event"}
               </p>
               <h3 className="mt-2 century-font text-2xl text-gray-900">
                 {form.sourceEventId
@@ -1216,7 +1218,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                   : "Event details"}
               </h3>
             </div>
-            {isNewEvent && activeAction.id === "add-event" && <MinistryEventAi />}
+            {isNewEvent && activeAction.id === "add-event" && !activeAction.recurringOnly && <MinistryEventAi />}
             {(form.eventId || form.sourceEventId) && (
               <button
                 type="button"
@@ -1234,15 +1236,12 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
             </p>
           )}
 
-          {!form.eventId && !form.sourceEventId && canManageRecurrence && (
+          {!form.eventId && !form.sourceEventId && canManageRecurrence && !activeAction.recurringOnly && (
             <div role="group" aria-label="Event frequency" className="mt-5 inline-flex flex-wrap rounded-xl bg-gray-50 p-1">
               <button
                 type="button"
                 aria-pressed={!creatingRepeatingEvent}
-                onClick={() => {
-                  setCreatingRepeatingEvent(false)
-                  updateField("recurrenceFrequency", "none")
-                }}
+                onClick={() => updateField("recurrenceFrequency", "none")}
                 className={`rounded-lg px-4 py-2 text-sm font-semibold ${
                   !creatingRepeatingEvent
                     ? "bg-white text-[#6f4f34] shadow-sm"
@@ -1254,10 +1253,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
               <button
                 type="button"
                 aria-pressed={creatingRepeatingEvent}
-                onClick={() => {
-                  setCreatingRepeatingEvent(true)
-                  updateField("recurrenceFrequency", "weekly")
-                }}
+                onClick={() => updateField("recurrenceFrequency", "weekly")}
                 className={`rounded-lg px-4 py-2 text-sm font-semibold ${
                   creatingRepeatingEvent
                     ? "bg-white text-[#6f4f34] shadow-sm"
@@ -2102,7 +2098,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                     ? Number(form.copyCount) > 1
                       ? `PUBLISH ${form.copyCount} COPIES`
                       : "PUBLISH COPY"
-                    : "PUBLISH EVENT"}
+                    : creatingRepeatingEvent ? "PUBLISH SERIES" : "PUBLISH EVENT"}
               </button>
             )}
           </div>

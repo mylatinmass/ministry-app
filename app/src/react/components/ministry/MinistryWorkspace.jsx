@@ -43,7 +43,9 @@ const MinistryWorkspace = ({ data }) => {
       (!section.managerOnly || canManageMembers) &&
       (!section.globalAdminOnly || hasGlobalAccess),
   )
-  const availableSections = isMember ? memberSections : ministrySections
+  const availableSections = isMember ? memberSections : ministrySections.filter(
+    (section) => !section.managerOnly || canManageMembers,
+  )
   const [currentUser, setCurrentUser] = React.useState(data.user)
   React.useLayoutEffect(() => {
     applyMinistryTheme(currentUser?.appearanceTheme)
@@ -219,6 +221,14 @@ const MinistryWorkspace = ({ data }) => {
     if (!nextSection) return
     setSectionId(nextSection.id)
     setActionId(nextActionId || nextSection.actions[0].id)
+  }
+
+  const workspaceActions = activeSection.actions.filter(
+    (item) => !item.managerOnly || canManageMembers,
+  )
+  const selectWorkspaceAction = (id) => {
+    if (id === "settings") openWorkspaceArea("settings")
+    else setActionId(id)
   }
 
   return (
@@ -418,7 +428,7 @@ const MinistryWorkspace = ({ data }) => {
             </div>
 
             <div className="order-2 mt-5 hidden flex-wrap gap-2 lg:flex">
-              {activeSection.actions.map((item) => {
+              {workspaceActions.map((item) => {
                 const Icon = item.icon
                 const active = item.id === activeAction.id
 
@@ -427,7 +437,7 @@ const MinistryWorkspace = ({ data }) => {
                       key={item.id}
                       type="button"
                       data-guide-id={`action-${item.id}`}
-                    onClick={() => setActionId(item.id)}
+                    onClick={() => selectWorkspaceAction(item.id)}
                     className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
                       active
                         ? "bg-[#896542] text-white shadow-sm"
@@ -474,7 +484,7 @@ const MinistryWorkspace = ({ data }) => {
               className="ministry-mobile-actions ministry-bottom-bar shrink-0 border-t border-gray-200 bg-white/95 px-2 pt-2 shadow-[0_-8px_30px_rgba(63,45,29,0.10)] backdrop-blur lg:hidden print:hidden"
             >
               <div className="mx-auto flex max-w-xl items-start justify-around gap-1">
-                {activeSection.actions.map((item) => {
+                {workspaceActions.map((item) => {
                   const Icon = item.icon
                   const active = item.id === activeAction.id
 
@@ -483,7 +493,7 @@ const MinistryWorkspace = ({ data }) => {
                       key={item.id}
                       type="button"
                       data-guide-id={`action-${item.id}`}
-                      onClick={() => setActionId(item.id)}
+                      onClick={() => selectWorkspaceAction(item.id)}
                       aria-pressed={active}
                       className={`flex min-w-16 flex-1 flex-col items-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium transition ${
                         active ? "bg-[#f7f3ef] text-[#6f4f34]" : "text-gray-500"

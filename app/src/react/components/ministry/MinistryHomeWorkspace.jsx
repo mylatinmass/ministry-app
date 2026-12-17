@@ -1503,7 +1503,7 @@ const MinistryHomeWorkspace = ({ data }) => {
       />
     )
   } else if (sectionId === "chapel-settings" && isSuperAdmin) {
-    content = <ChapelSettings />
+    content = <ChapelSettings user={currentUser} ministries={manageableMinistries} />
   } else {
     content = <MinistrySupport />
   }

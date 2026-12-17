@@ -18,6 +18,8 @@ const ACTION_TARGETS = [
   ["documentation", "action-documentation"],
   ["service frequency", "action-service-frequency"],
   ["my availability", "action-my-availability"],
+  ["settings →", "action-settings"],
+  ["create or edit", "action-new-template"],
   ["new template", "action-new-template"],
   ["add event", "action-add-event"],
   ["create event", "action-add-event"],

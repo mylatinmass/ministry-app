@@ -234,7 +234,7 @@ const OverviewContent = ({
   onEventSelect,
   onOpenWorkspaceArea,
 }) => {
-  const activeView = ["upcoming", "members", "roles", "templates"].includes(
+  const activeView = ["upcoming", "members", "roles"].includes(
     activeAction?.id,
   )
     ? activeAction.id
@@ -612,12 +612,6 @@ const OverviewContent = ({
       value: summaryData.stats.openResponsibilities,
       icon: CheckCircleIcon,
     },
-    {
-      id: "templates",
-      label: "Templates",
-      value: summaryData.stats.activeTemplates,
-      icon: DocumentDuplicateIcon,
-    },
   ]
 
   if (!canManage) return null
@@ -625,7 +619,7 @@ const OverviewContent = ({
   return (
     <div className="space-y-6 ">
       <div
-        className="hidden grid-cols-2 gap-3 lg:grid xl:grid-cols-4"
+        className="hidden grid-cols-2 gap-3 lg:grid xl:grid-cols-3"
         aria-label="Ministry overview filters"
       >
         {filters.map((filter) => (
@@ -888,22 +882,6 @@ const OverviewContent = ({
         </section>
       )}
 
-      {activeView === "templates" && (
-        <section>
-          <div className="mb-3">
-            <h2 className="century-font text-2xl text-gray-900">
-              Ministry templates
-            </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Create a template or select an existing one to modify it.
-            </p>
-          </div>
-          <MinistryTemplates
-            data={summaryData}
-            activeAction={{ id: "new-template", label: "New" }}
-          />
-        </section>
-      )}
     </div>
   )
 }
@@ -928,6 +906,35 @@ const PlaceholderContent = ({ section, activeAction }) => (
     </div>
   </div>
 )
+
+const templateActions = [
+  { id: "new-template", label: "Create or edit" },
+  { id: "duplicate", label: "Duplicate" },
+  { id: "archive", label: "Archive or restore" },
+]
+
+const MinistryTemplateSettings = ({ data }) => {
+  const [activeAction, setActiveAction] = React.useState(templateActions[0])
+  return (
+    <section className="space-y-4" aria-label="Ministry templates">
+      <div role="group" aria-label="Template actions" className="flex flex-wrap gap-2">
+        {templateActions.map((action) => (
+          <button
+            key={action.id}
+            type="button"
+            data-guide-id={`action-${action.id}`}
+            aria-pressed={activeAction.id === action.id}
+            onClick={() => setActiveAction(action)}
+            className="min-h-10 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 aria-pressed:border-[#896542] aria-pressed:bg-[#896542] aria-pressed:text-white"
+          >
+            {action.label}
+          </button>
+        ))}
+      </div>
+      <MinistryTemplates data={data} activeAction={activeAction} />
+    </section>
+  )
+}
 
 const MinistryWorkspaceContent = ({
   data,
@@ -1144,8 +1151,21 @@ const MinistryWorkspaceContent = ({
     }
   } else if (section.id === "members") {
     content = <MinistryMembers data={data} activeAction={activeAction} />
-  } else if (section.id === "templates") {
-    content = <MinistryTemplates data={data} activeAction={activeAction} />
+  } else if (section.id === "settings") {
+    content = (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => onOpenWorkspaceArea("overview")}
+          className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-[#6f4f34] hover:bg-gray-50"
+        >
+          <ChevronRightIcon className="size-4 rotate-180" /> Back to ministry
+        </button>
+        {activeAction.id === "templates"
+          ? <MinistryTemplateSettings data={data} />
+          : <MinistryMembers data={data} activeAction={activeAction} />}
+      </div>
+    )
   } else if (
     section.id === "availability" &&
     activeAction.id === "service-frequency"

@@ -1,6 +1,5 @@
 import {
   AdjustmentsHorizontalIcon,
-  ArchiveBoxIcon,
   ArrowDownTrayIcon,
   BellAlertIcon,
   BookOpenIcon,
@@ -58,7 +57,7 @@ const ministrySections = [
       action("upcoming", "Upcoming", CalendarDaysIcon),
       action("members", "Members", UserGroupIcon),
       action("roles", "Open Roles", CheckCircleIcon),
-      action("templates", "Templates", DocumentDuplicateIcon),
+      { ...action("settings", "Settings", Cog6ToothIcon), managerOnly: true },
     ],
   },
   {
@@ -88,12 +87,9 @@ const ministrySections = [
     id: "members",
     label: "Members",
     icon: UserGroupIcon,
-    description:
-      "Manage members, access roles, and the level-to-capability hierarchy.",
+    description: "Review the roster and invite members.",
     actions: [
       action("add-member", "Add Member", PlusIcon),
-      action("levels", "Levels & Capabilities", AdjustmentsHorizontalIcon),
-      action("member-access", "Member Access", UsersIcon),
       action("roster", "Roster", ListBulletIcon),
     ],
   },
@@ -121,17 +117,6 @@ const ministrySections = [
     ],
   },
   {
-    id: "templates",
-    label: "Templates",
-    icon: DocumentDuplicateIcon,
-    description: "Build reusable responsibility sets for repeatable events.",
-    actions: [
-      action("new-template", "New", PlusIcon),
-      action("duplicate", "Duplicate", DocumentDuplicateIcon),
-      action("archive", "Archive", ArchiveBoxIcon),
-    ],
-  },
-  {
     id: "availability",
     label: "Availability",
     icon: ClockIcon,
@@ -155,14 +140,14 @@ const ministrySections = [
   },
   {
     id: "settings",
-    label: "Ministry Settings",
-    shortLabel: "Settings",
+    label: "Settings",
     icon: Cog6ToothIcon,
-    description: "Control ministry details, permissions, and notifications.",
+    managerOnly: true,
+    description: "Manage event templates, member roles, and serving levels.",
     actions: [
-      action("general", "General", Cog6ToothIcon),
-      action("permissions", "Access", UsersIcon),
-      action("notifications", "Alerts", BellAlertIcon),
+      action("templates", "Templates", DocumentDuplicateIcon),
+      action("member-access", "Roles", UsersIcon),
+      action("levels", "Levels", AdjustmentsHorizontalIcon),
     ],
   },
 ]

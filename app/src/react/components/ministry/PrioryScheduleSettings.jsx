@@ -78,7 +78,7 @@ const PrioryScheduleSettings = () => {
         <div>
           <h2 className="century-font text-2xl text-gray-950">Priory priest schedule</h2>
           <p className="mt-1 max-w-3xl text-sm text-gray-500">
-            Connect this mission to the Priory&apos;s allocation Sheet. Detailed appointments and private pastoral information remain in this chapel&apos;s database.
+            Connect this chapel to the Priory&apos;s allocation Sheet. Detailed appointments and private pastoral information remain in this chapel&apos;s database.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -99,7 +99,6 @@ const PrioryScheduleSettings = () => {
               enabled: Boolean(form.enabled),
               spreadsheetId: form.spreadsheetId,
               missionId: form.missionId,
-              missionName: form.missionName,
               timeZone: form.timeZone,
             }, "Priory connection updated")}
             className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
@@ -148,15 +147,6 @@ const PrioryScheduleSettings = () => {
             onChange={(event) => setForm((current) => ({ ...current, missionId: event.target.value }))}
             className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 font-normal"
             placeholder="olv-miami"
-          />
-        </label>
-        <label className="text-sm font-semibold text-gray-700">
-          Mission name
-          <input
-            value={form.missionName || ""}
-            disabled={!data.canConfigure}
-            onChange={(event) => setForm((current) => ({ ...current, missionName: event.target.value }))}
-            className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 font-normal"
           />
         </label>
         <label className="text-sm font-semibold text-gray-700">

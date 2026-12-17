@@ -6,8 +6,10 @@ import {
   writeSchedulingAudit,
 } from "./scheduling/authorization"
 
+export const DEFAULT_CHAPEL_NAME = "Our Lady of Victory Chapel"
+
 const DEFAULT_SETTINGS = {
-  chapelName: "Our Lady of Victory Chapel",
+  chapelName: DEFAULT_CHAPEL_NAME,
   publicPhone: "",
   publicEmail: "",
   streetAddress: "",

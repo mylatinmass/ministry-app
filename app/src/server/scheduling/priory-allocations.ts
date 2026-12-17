@@ -1,7 +1,8 @@
 import crypto from "node:crypto"
 import { GoogleAuth } from "google-auth-library"
-import type { PoolClient } from "pg"
+import type { Pool, PoolClient } from "pg"
 import { getPool } from "../database"
+import { DEFAULT_CHAPEL_NAME } from "../chapel-settings"
 import { json } from "../request"
 import { sendReliableEmail } from "../notifications/delivery"
 import {
@@ -44,7 +45,7 @@ const settingsFromRow = (row: any): PriorySettings => ({
   enabled: Boolean(row?.enabled),
   spreadsheetId: row?.spreadsheet_id || "",
   missionId: row?.mission_id || "",
-  missionName: row?.mission_name || "",
+  missionName: cleanText(row?.chapel_name, 500) || DEFAULT_CHAPEL_NAME,
   timeZone: row?.time_zone || "America/New_York",
   priestsTab: row?.priests_tab || "Priests",
   allocationsTab: row?.allocations_tab || "Allocations",
@@ -55,13 +56,16 @@ const settingsFromRow = (row: any): PriorySettings => ({
   lastSyncError: row?.last_sync_error || null,
 })
 
-export const loadPriorySettings = async (client: PoolClient) => {
+export const loadPriorySettings = async (client: Pool | PoolClient) => {
   await client.query(
     `INSERT INTO priory_integration_settings (setting_key)
      VALUES ('primary') ON CONFLICT (setting_key) DO NOTHING`,
   )
   const result = await client.query(
-    `SELECT * FROM priory_integration_settings WHERE setting_key = 'primary'`,
+    `SELECT priory.*, chapel.settings->>'chapelName' AS chapel_name
+     FROM priory_integration_settings priory
+     LEFT JOIN chapel_settings chapel ON chapel.setting_key = priory.setting_key
+     WHERE priory.setting_key = 'primary'`,
   )
   return settingsFromRow(result.rows[0])
 }
@@ -808,14 +812,7 @@ export const syncPrioryAllocations = async (
   triggerType: "scheduled" | "manual" | "initial" = "scheduled",
 ) => {
   const pool = getPool()
-  await pool.query(
-    `INSERT INTO priory_integration_settings (setting_key)
-     VALUES ('primary') ON CONFLICT (setting_key) DO NOTHING`,
-  )
-  const settingsResult = await pool.query(
-    `SELECT * FROM priory_integration_settings WHERE setting_key='primary'`,
-  )
-  const settings = settingsFromRow(settingsResult.rows[0])
+  const settings = await loadPriorySettings(pool)
   if (!settings.enabled) return { skipped: true, reason: "disabled" }
   if (!settings.spreadsheetId || !settings.missionId) {
     return { skipped: true, reason: "incomplete_configuration" }
@@ -1032,14 +1029,14 @@ export const handlePrioryAllocations = async (request: Request) => {
       const before = await loadPriorySettings(client)
       await client.query(
         `UPDATE priory_integration_settings SET enabled=$1, spreadsheet_id=$2,
-           mission_id=$3, mission_name=$4, time_zone=$5, updated_by=$6, updated_at=now()
+           mission_id=$3, time_zone=$4, updated_by=$5, updated_at=now()
          WHERE setting_key='primary'`,
-        [enabled, spreadsheetId || null, missionId || null, cleanText(body.missionName, 200) || null, cleanText(body.timeZone, 100) || "America/New_York", context.actor.id],
+        [enabled, spreadsheetId || null, missionId || null, cleanText(body.timeZone, 100) || "America/New_York", context.actor.id],
       )
       await writeSchedulingAudit(client, context, {
         action: "priory.integration_updated", entityType: "priory_integration",
         beforeData: before,
-        afterData: { enabled, spreadsheetId: spreadsheetId ? "configured" : "", missionId, missionName: cleanText(body.missionName, 200) },
+        afterData: { enabled, spreadsheetId: spreadsheetId ? "configured" : "", missionId },
       })
     } else if (body.action === "save_mapping") {
       if (!access.canManage && !global) throw Object.assign(new Error("Priest ministry administration is required"), { status: 403 })

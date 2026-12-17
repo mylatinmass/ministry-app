@@ -13,6 +13,7 @@ import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
 import useAccessibleDialog from "../../hooks/useAccessibleDialog"
 import PrioryScheduleSettings from "./PrioryScheduleSettings"
 import MinistryEvents from "./MinistryEvents"
+import AddMinistryDialog from "./AddMinistryDialog"
 
 const createRecurringEvent = { id: "add-event", label: "Create recurring event", recurringOnly: true }
 
@@ -153,6 +154,7 @@ const ChapelSettings = ({ user, ministries }) => {
   const [data, setData] = React.useState(null)
   const [settings, setSettings] = React.useState(null)
   const [showRecurringEvent, setShowRecurringEvent] = React.useState(false)
+  const [showAddMinistry, setShowAddMinistry] = React.useState(false)
   const [editing, setEditing] = React.useState(false)
   const [observance, setObservance] = React.useState(null)
   const closeObservance = React.useCallback(() => setObservance(null), [])
@@ -232,6 +234,8 @@ const ChapelSettings = ({ user, ministries }) => {
 
   return (
     <div className="space-y-6">
+      <h2 className="century-font text-3xl text-gray-950">Chapel settings</h2>
+
       {(message || errorMessage) && (
         <p
           role={errorMessage ? "alert" : "status"}
@@ -245,23 +249,194 @@ const ChapelSettings = ({ user, ministries }) => {
         </p>
       )}
 
-      {ministries.length > 0 && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-          <h2 className="century-font text-2xl text-gray-950">Recurring events</h2>
-          <button type="button" onClick={() => setShowRecurringEvent(true)}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34]">
-            <PlusIcon className="size-5" /> Create recurring event
+      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="century-font text-2xl text-gray-950">Chapel information</h3>
+            <p className="mt-1 text-sm text-gray-500">
+              Public information and chapel-wide defaults.
+            </p>
+          </div>
+          {!editing ? (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-[#896542] hover:border-[#C1A387]"
+            >
+              <PencilSquareIcon className="size-5" /> Edit
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => save({ action: "update_settings", settings })}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34] disabled:opacity-60"
+            >
+              <CheckIcon className="size-5" /> {isSaving ? "Updating..." : "Update"}
+            </button>
+          )}
+        </div>
+
+        <div className="mt-6 space-y-7">
+          {sections.map((section, index) => (
+            <div key={section.title}>
+              {index > 0 && <h4 className="century-font text-xl text-gray-900">{section.title}</h4>}
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                {section.fields.map((field) => (
+                  <Field
+                    key={field[0]}
+                    field={field}
+                    value={settings[field[0]]}
+                    templates={data.templates}
+                    disabled={!editing}
+                    onChange={(name, value) =>
+                      setSettings((current) => ({ ...current, [name]: value }))
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="century-font text-2xl text-gray-950">Chapel rooms</h3>
+            <p className="mt-1 text-sm text-gray-500">
+              Rooms listed here are available for event and appointment reservations.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRoom({ ...emptyRoom, sortOrder: (data.rooms.length + 1) * 10 })}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34]"
+          >
+            <PlusIcon className="size-5" /> Add room
           </button>
-        </section>
-      )}
+        </div>
+        <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {data.rooms.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setRoom({ ...item })}
+              className="rounded-xl border border-gray-200 p-4 text-left hover:border-[#C1A387]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h4 className="font-semibold text-gray-900">{item.name}</h4>
+                <span className="rounded-full bg-gray-100 px-2 py-1 text-xs uppercase text-gray-500">
+                  {item.status}
+                </span>
+              </div>
+              <p className="mt-2 text-sm text-gray-500">
+                {item.description || "No description added."}
+              </p>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="century-font text-2xl text-gray-950">Chapel observances</h3>
+            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-gray-500">
+              Only chapel-specific fixed dates belong here. Standard feasts and movable dates continue to come from the 1962 Ordo.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setObservance({ ...emptyObservance })}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34]"
+          >
+            <PlusIcon className="size-5" /> Add observance
+          </button>
+        </div>
+
+        <div className="mt-5 grid gap-3 md:grid-cols-2">
+          {data.observances.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setObservance({ ...item })}
+              className="rounded-xl border border-gray-200 p-4 text-left hover:border-[#C1A387]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#896542]">
+                    {formatDate(item.month, item.day)}
+                  </p>
+                  <h4 className="mt-1 font-semibold text-gray-900">{item.name}</h4>
+                </div>
+                <span className="rounded-full bg-gray-100 px-2 py-1 text-xs uppercase text-gray-500">
+                  {item.status}
+                </span>
+              </div>
+              <p className="mt-2 text-sm leading-relaxed text-gray-500">
+                {item.notes || "No notes added."}
+              </p>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="century-font text-2xl text-gray-950">Chapel ministries</h3>
+          <button type="button" onClick={() => setShowAddMinistry(true)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34]">
+            <PlusIcon className="size-5" /> Add ministry
+          </button>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {data.ministries.map((ministry) => (
+            <article key={ministry.id} className="rounded-xl border border-gray-200 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <p className="font-semibold text-gray-900">{ministry.name}</p>
+                <span className="text-xs uppercase text-gray-400">{ministry.status}</span>
+              </div>
+              <p className="mt-2 text-sm text-gray-500">
+                {ministry.description || "No description added."}
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <div>
+          <h3 className="century-font text-2xl text-gray-950">Recurring events</h3>
+          {ministries.length === 0 && (
+            <p className="mt-1 text-sm text-gray-500">Add an active ministry before creating a recurring event.</p>
+          )}
+        </div>
+        <button type="button" onClick={() => setShowRecurringEvent(true)} disabled={ministries.length === 0}
+          className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34] disabled:opacity-50">
+          <PlusIcon className="size-5" /> Create recurring event
+        </button>
+      </section>
 
       <PrioryScheduleSettings />
+
+      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <h3 className="century-font text-2xl text-gray-950">Recent changes</h3>
+        <div className="mt-4 space-y-2">
+          {data.auditHistory.length ? data.auditHistory.map((entry) => (
+            <div key={entry.id} className="flex flex-wrap justify-between gap-2 border-b border-gray-100 py-2 text-sm">
+              <span className="text-gray-700">{entry.actorName} · {entry.summary}</span>
+              <span className="text-gray-400">{new Date(entry.createdAt).toLocaleString()}</span>
+            </div>
+          )) : <p className="text-sm text-gray-500">No chapel-setting changes recorded yet.</p>}
+        </div>
+      </section>
 
       <section className="rounded-2xl border-2 border-red-200 bg-red-50/40 p-5 shadow-sm">
         <div className="flex items-start gap-3">
           <ExclamationTriangleIcon className="mt-0.5 size-6 shrink-0 text-red-600" />
           <div>
-            <h2 className="century-font text-2xl text-red-900">Danger Zone</h2>
+            <h3 className="century-font text-2xl text-red-900">Danger Zone</h3>
             <p className="mt-1 max-w-3xl text-sm leading-relaxed text-red-700">
               Chapel-wide safeguards that change where production notifications are delivered.
             </p>
@@ -272,7 +447,7 @@ const ChapelSettings = ({ user, ministries }) => {
           <div className="flex items-start gap-3">
             <BellAlertIcon className="mt-0.5 size-5 shrink-0 text-red-600" />
             <div>
-              <h3 className="font-semibold text-gray-950">Notification Settings</h3>
+              <h4 className="font-semibold text-gray-950">Notification Settings</h4>
               <p className="mt-1 text-sm leading-relaxed text-gray-600">
                 Test Mode prevents external Ministry alerts and direct messages from reaching normal recipients. New deliveries go only to the selected Super Admin profile.
               </p>
@@ -344,170 +519,19 @@ const ChapelSettings = ({ user, ministries }) => {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="century-font text-2xl text-gray-950">Chapel rooms</h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Rooms listed here are available for event and appointment reservations.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setRoom({ ...emptyRoom, sortOrder: (data.rooms.length + 1) * 10 })}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34]"
-          >
-            <PlusIcon className="size-5" /> Add room
-          </button>
-        </div>
-        <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {data.rooms.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setRoom({ ...item })}
-              className="rounded-xl border border-gray-200 p-4 text-left hover:border-[#C1A387]"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="font-semibold text-gray-900">{item.name}</h3>
-                <span className="rounded-full bg-gray-100 px-2 py-1 text-xs uppercase text-gray-500">
-                  {item.status}
-                </span>
-              </div>
-              <p className="mt-2 text-sm text-gray-500">
-                {item.description || "No description added."}
-              </p>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="century-font text-2xl text-gray-950">Chapel settings</h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Public information and chapel-wide defaults. Credentials remain server-side.
-            </p>
-          </div>
-          {!editing ? (
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-[#896542] hover:border-[#C1A387]"
-            >
-              <PencilSquareIcon className="size-5" /> Edit
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={isSaving}
-              onClick={() => save({ action: "update_settings", settings })}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34] disabled:opacity-60"
-            >
-              <CheckIcon className="size-5" /> {isSaving ? "Updating..." : "Update"}
-            </button>
-          )}
-        </div>
-
-        <div className="mt-6 space-y-7">
-          {sections.map((section) => (
-            <div key={section.title}>
-              <h3 className="century-font text-xl text-gray-900">{section.title}</h3>
-              <div className="mt-3 grid gap-4 md:grid-cols-2">
-                {section.fields.map((field) => (
-                  <Field
-                    key={field[0]}
-                    field={field}
-                    value={settings[field[0]]}
-                    templates={data.templates}
-                    disabled={!editing}
-                    onChange={(name, value) =>
-                      setSettings((current) => ({ ...current, [name]: value }))
-                    }
-                  />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="century-font text-2xl text-gray-950">Local observances</h2>
-            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-gray-500">
-              Only chapel-specific fixed dates belong here. Standard feasts and movable dates continue to come from the 1962 Ordo.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setObservance({ ...emptyObservance })}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34]"
-          >
-            <PlusIcon className="size-5" /> Add observance
-          </button>
-        </div>
-
-        <div className="mt-5 grid gap-3 md:grid-cols-2">
-          {data.observances.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setObservance({ ...item })}
-              className="rounded-xl border border-gray-200 p-4 text-left hover:border-[#C1A387]"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#896542]">
-                    {formatDate(item.month, item.day)}
-                  </p>
-                  <h3 className="mt-1 font-semibold text-gray-900">{item.name}</h3>
-                </div>
-                <span className="rounded-full bg-gray-100 px-2 py-1 text-xs uppercase text-gray-500">
-                  {item.status}
-                </span>
-              </div>
-              <p className="mt-2 text-sm leading-relaxed text-gray-500">
-                {item.notes || "No notes added."}
-              </p>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <h2 className="century-font text-2xl text-gray-950">Chapel ministries</h2>
-        <p className="mt-1 text-sm text-gray-500">
-          Ministry descriptions and access remain managed from each ministry workspace.
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {data.ministries.map((ministry) => (
-            <article key={ministry.id} className="rounded-xl border border-gray-200 p-4">
-              <div className="flex items-center justify-between gap-3">
-                <p className="font-semibold text-gray-900">{ministry.name}</p>
-                <span className="text-xs uppercase text-gray-400">{ministry.status}</span>
-              </div>
-              <p className="mt-2 text-sm text-gray-500">
-                {ministry.description || "No description added."}
-              </p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <h2 className="century-font text-2xl text-gray-950">Recent changes</h2>
-        <div className="mt-4 space-y-2">
-          {data.auditHistory.length ? data.auditHistory.map((entry) => (
-            <div key={entry.id} className="flex flex-wrap justify-between gap-2 border-b border-gray-100 py-2 text-sm">
-              <span className="text-gray-700">{entry.actorName} · {entry.summary}</span>
-              <span className="text-gray-400">{new Date(entry.createdAt).toLocaleString()}</span>
-            </div>
-          )) : <p className="text-sm text-gray-500">No chapel-setting changes recorded yet.</p>}
-        </div>
-      </section>
+      {showAddMinistry && (
+        <AddMinistryDialog
+          onClose={() => setShowAddMinistry(false)}
+          onCreated={(ministry) => {
+            setData((current) => ({
+              ...current,
+              ministries: [...current.ministries, ministry].sort((first, second) => first.name.localeCompare(second.name)),
+            }))
+            setErrorMessage("")
+            setMessage(`${ministry.name} added.`)
+          }}
+        />
+      )}
 
       {observance && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4">

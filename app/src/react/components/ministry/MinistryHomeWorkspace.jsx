@@ -49,6 +49,7 @@ import MinistrySupport from "./MinistrySupport"
 import MinistryEvents from "./MinistryEvents"
 import MinistryMessages from "./MinistryMessages"
 import ChapelSettings from "./ChapelSettings"
+import AddMinistryDialog from "./AddMinistryDialog"
 import MinistryConflictTicker from "./MinistryConflictTicker"
 import { accountSections } from "./accountNavigation"
 import MinistrySectionActions, { MinistryMobileActionsContext, MinistryMobileActionsDock } from "./MinistrySectionActions"
@@ -200,19 +201,12 @@ const MinistryCards = ({
   const [sortBy, setSortBy] = React.useState("name_asc")
   const [ministryView, setMinistryView] = React.useState("all")
   const [isAddOpen, setIsAddOpen] = React.useState(false)
-  const [newMinistry, setNewMinistry] = React.useState({
-    name: "",
-    description: "",
-  })
-  const [createError, setCreateError] = React.useState("")
-  const [isCreating, setIsCreating] = React.useState(false)
   const [isRequestOpen, setIsRequestOpen] = React.useState(false)
   const [requestableMinistries, setRequestableMinistries] = React.useState([])
   const [requestedMinistryIds, setRequestedMinistryIds] = React.useState([])
   const [requestStatus, setRequestStatus] = React.useState("idle")
   const [requestFeedback, setRequestFeedback] = React.useState("")
   const closeAddDialog = React.useCallback(() => setIsAddOpen(false), [])
-  const addDialogRef = useAccessibleDialog(isAddOpen, closeAddDialog)
   const closeRequestDialog = React.useCallback(() => setIsRequestOpen(false), [])
   const requestDialogRef = useAccessibleDialog(isRequestOpen, closeRequestDialog)
 
@@ -230,11 +224,6 @@ const MinistryCards = ({
       )
       .sort(ministrySortOptions[sortBy].compare)
   }, [ministryItems, ministryView, searchQuery, sortBy])
-
-  const openAddDialog = () => {
-    setCreateError("")
-    setIsAddOpen(true)
-  }
 
   const openRequestDialog = async () => {
     setRequestFeedback("")
@@ -287,35 +276,6 @@ const MinistryCards = ({
     }
   }
 
-  const createMinistry = async (event) => {
-    event.preventDefault()
-    setCreateError("")
-    setIsCreating(true)
-
-    try {
-      const token = window.sessionStorage.getItem(MINISTRY_SESSION_KEY)
-      const response = await fetch(getFunctionEndpoint("ministry-create"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(newMinistry),
-      })
-      const result = await response.json()
-      if (!response.ok) {
-        throw new Error(result.message || "Unable to add ministry")
-      }
-
-      setMinistryItems((current) => [...current, result.ministry])
-      setNewMinistry({ name: "", description: "" })
-      setIsAddOpen(false)
-    } catch (error) {
-      setCreateError(error.message)
-    } finally {
-      setIsCreating(false)
-    }
-  }
 
   return (
     <div>
@@ -325,7 +285,7 @@ const MinistryCards = ({
             { id: "all", label: "All Ministries", icon: Squares2X2Icon, active: ministryView === "all", onClick: () => setMinistryView("all") },
             { id: "mine", label: "My Ministries", icon: CheckCircleIcon, active: ministryView === "mine", onClick: () => setMinistryView("mine") },
             { id: "request", label: "Request Access", icon: ShieldCheckIcon, active: isRequestOpen, onClick: openRequestDialog },
-            { id: "new", label: "New Ministry", icon: PlusIcon, hidden: !canAddMinistry, onClick: openAddDialog },
+            { id: "new", label: "New Ministry", icon: PlusIcon, hidden: !canAddMinistry, onClick: () => setIsAddOpen(true) },
           ]}
       />
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center lg:mt-6">
@@ -480,102 +440,10 @@ const MinistryCards = ({
       )}
 
       {isAddOpen && canAddMinistry && (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-4"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closeAddDialog()
-          }}
-        >
-          <div
-            ref={addDialogRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="add-ministry-title"
-            tabIndex={-1}
-            className="ministry-dialog-surface w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl sm:p-8"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2
-                  id="add-ministry-title"
-                  className="century-font text-3xl text-[#896542]"
-                >
-                  Add ministry
-                </h2>
-                <p className="mt-1 text-sm text-gray-500">
-                  Create a new ministry workspace.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={closeAddDialog}
-                className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
-                aria-label="Close add ministry dialog"
-              >
-                <XMarkIcon aria-hidden="true" className="size-6" />
-              </button>
-            </div>
-            <form onSubmit={createMinistry} className="mt-6 space-y-5">
-              <label className="block">
-                <span className="text-sm font-semibold text-gray-700">
-                  Ministry name
-                </span>
-                <input
-                  required
-                  maxLength={120}
-                  value={newMinistry.name}
-                  onChange={(event) =>
-                    setNewMinistry((current) => ({
-                      ...current,
-                      name: event.target.value,
-                    }))
-                  }
-                  className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-4 outline-none focus:border-[#C1A387] focus:ring-2 focus:ring-[#C1A387]/20"
-                />
-              </label>
-              <label className="block">
-                <span className="text-sm font-semibold text-gray-700">
-                  Description{" "}
-                  <span className="font-normal text-gray-400">(optional)</span>
-                </span>
-                <textarea
-                  rows={4}
-                  maxLength={500}
-                  value={newMinistry.description}
-                  onChange={(event) =>
-                    setNewMinistry((current) => ({
-                      ...current,
-                      description: event.target.value,
-                    }))
-                  }
-                  className="mt-2 w-full resize-none rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-[#C1A387] focus:ring-2 focus:ring-[#C1A387]/20"
-                />
-              </label>
-              {createError && (
-                <p role="alert" className="text-sm text-red-600">
-                  {createError}
-                </p>
-              )}
-              <div className="flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={closeAddDialog}
-                  className="rounded-xl border border-gray-200 px-5 py-3 font-semibold text-gray-600 hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreating || !newMinistry.name.trim()}
-                  className="rounded-xl bg-[#896542] px-5 py-3 font-semibold text-white transition hover:bg-[#6f4f34] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {isCreating ? "Adding…" : "Add ministry"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <AddMinistryDialog
+          onClose={closeAddDialog}
+          onCreated={(ministry) => setMinistryItems((current) => [...current, ministry])}
+        />
       )}
     </div>
   )

@@ -1,3 +1,5 @@
+import MemberSort, { sortMembers, latestMembership } from "./MemberSort"
+import NewMemberBadge from "./NewMemberBadge"
 import PrivateInviteLink from "./PrivateInviteLink"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
@@ -74,6 +76,7 @@ const channelReadiness = (channel, settings) => {
 const MinistryGlobalMembers = () => {
   const [data, setData] = React.useState(null)
   const [query, setQuery] = React.useState("")
+  const [memberOrder, setMemberOrder] = React.useState("lastAsc")
   const [selectedMemberId, setSelectedMemberId] = React.useState(null)
   const [inviteOpen, setInviteOpen] = React.useState(false)
   const [memberView, setMemberView] = React.useState("all")
@@ -127,8 +130,9 @@ const MinistryGlobalMembers = () => {
   const filteredMembers = React.useMemo(() => {
     if (!data) return []
     const normalized = query.trim().toLowerCase()
-    if (!normalized) return data.members
-    return data.members.filter((member) =>
+    const members = sortMembers(data.members, memberOrder)
+    if (!normalized) return members
+    return members.filter((member) =>
       [
         member.firstName,
         member.lastName,
@@ -140,7 +144,7 @@ const MinistryGlobalMembers = () => {
         .toLowerCase()
         .includes(normalized)
     )
-  }, [data, query])
+  }, [data, query, memberOrder])
 
   const runMemberAction = async (change) => {
     setMessage("")
@@ -538,6 +542,7 @@ const MinistryGlobalMembers = () => {
                 >
                   <div>
                     <p className="font-semibold text-gray-900">{membership.ministryName}</p>
+                    {data.canManage && <NewMemberBadge membership={membership} showDate />}
                     <p className="mt-1 text-xs text-gray-500">
                       {membership.highestLevelName || "No ministry level assigned"}
                     </p>
@@ -711,6 +716,7 @@ const MinistryGlobalMembers = () => {
             className="h-12 w-full rounded-xl border border-gray-200 pl-10 pr-3 text-sm outline-none focus:border-[#896542]"
           />
         </label>
+        <MemberSort value={memberOrder} onChange={setMemberOrder} />
       </section>
       )}
 
@@ -765,10 +771,10 @@ const MinistryGlobalMembers = () => {
       <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
         <div className="mb-4">
           <h2 className="century-font text-2xl text-gray-950">
-            Pending invited members
+            Invitations awaiting a response
           </h2>
           <p className="mt-1 text-sm text-gray-500">
-            People who have been invited but have not accepted yet. Super Admins and invitation senders can see the recipient.
+            Already approved. Each recipient needs to accept or create an account.
           </p>
         </div>
         <MinistryPendingInvitations
@@ -795,7 +801,8 @@ const MinistryGlobalMembers = () => {
               } : undefined}
               className={`w-full px-1 py-3 text-left font-semibold text-gray-900 ${data.canManage ? "transition hover:bg-[#faf8f5]" : "cursor-default"}`}
             >
-              {member.firstName} {member.lastName}
+              {member.firstName} {member.lastName}{" "}
+              {data.canManage && <NewMemberBadge membership={latestMembership(member)} />}
             </button>
           ))}
           {!filteredMembers.length && (

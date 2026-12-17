@@ -5,7 +5,8 @@ const {
   normalizeUsername,
 } = require("./helper/ministry-auth")
 const {
-  getInvitationByToken,
+  getInvitationByToken: getPrivateInvitation,
+  hashInvitationToken,
   getInvitationMinistries,
   toPublicInvitation,
 } = require("./helper/ministry-invitations")
@@ -15,6 +16,19 @@ const {
 const {
   restoreMinistryLeaveAssignments,
 } = require("./helper/ministry-leave-assignments")
+
+const { loadLinkResponse, respondToLink } = require("./helper/shared-ministry-invites")
+
+const getInvitationByToken = (client, token, options) =>
+  token.startsWith("shared.")
+    ? loadLinkResponse(client, hashInvitationToken(token), options?.forUpdate)
+    : getPrivateInvitation(client, token, options)
+
+const invitationMinistries = (client, invitation) => invitation.code
+  ? [{ id: invitation.ministry_id, name: invitation.ministry_name }]
+  : getInvitationMinistries(client, invitation.id)
+
+const responseTable = invitation => invitation.code ? "ministry_link_responses" : "ministry_invitations"
 
 const jsonResponse = (statusCode, body) => ({
   statusCode,
@@ -65,7 +79,7 @@ const isUsernameAvailable = async (client, username, excludedUserId = null) => {
 const loadInvitationResponse = async (client, token) => {
   const invitation = await getInvitationByToken(client, token)
   if (!invitation) return jsonResponse(404, { message: "Invitation not found" })
-  const ministries = await getInvitationMinistries(client, invitation.id)
+  const ministries = await invitationMinistries(client, invitation)
   return jsonResponse(200, {
     invitation: toPublicInvitation(invitation, ministries),
   })
@@ -117,7 +131,7 @@ const declineInvitation = async (client, token) => {
     }
     if (new Date(invitation.expires_at).getTime() <= Date.now()) {
       await client.query(
-        `UPDATE ministry_invitations SET status = 'expired', responded_at = now(), updated_at = now() WHERE id = $1`,
+        `UPDATE ${responseTable(invitation)} SET status = 'expired', responded_at = now(), updated_at = now() WHERE id = $1`,
         [invitation.id]
       )
       await client.query("COMMIT")
@@ -125,7 +139,7 @@ const declineInvitation = async (client, token) => {
     }
 
     await client.query(
-      `UPDATE ministry_invitations SET status = 'declined', responded_at = now(), updated_at = now() WHERE id = $1`,
+      `UPDATE ${responseTable(invitation)} SET status = 'declined', responded_at = now(), updated_at = now() WHERE id = $1`,
       [invitation.id]
     )
     await client.query("COMMIT")
@@ -201,16 +215,17 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
     }
     if (new Date(invitation.expires_at).getTime() <= Date.now()) {
       await client.query(
-        `UPDATE ministry_invitations SET status = 'expired', responded_at = now(), updated_at = now() WHERE id = $1`,
+        `UPDATE ${responseTable(invitation)} SET status = 'expired', responded_at = now(), updated_at = now() WHERE id = $1`,
         [invitation.id]
       )
       await client.query("COMMIT")
       return jsonResponse(410, { message: "This invitation has expired" })
     }
 
-    // Only the stored sender and ministry selections authorize this invitation.
-    const ministries = await getInvitationMinistries(client, invitation.id)
-    const authorized = await client.query(
+    // Shared responses lock the active ministry link in loadLinkResponse.
+    // Private invitations also require the original sender to still be an admin.
+    const ministries = await invitationMinistries(client, invitation)
+    const authorized = invitation.code ? null : await client.query(
       `SELECT m.id FROM ministries m
        JOIN ministry_accounts sender ON sender.id = $1 AND sender.status = 'active'
        WHERE m.id = ANY($2::UUID[]) AND m.status = 'active'
@@ -221,7 +236,7 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
          ))`,
       [invitation.requested_by, ministries.map(item => item.id)]
     )
-    if (!ministries.length || authorized.rowCount !== ministries.length) {
+    if (!ministries.length || (authorized && authorized.rowCount !== ministries.length)) {
       await client.query("ROLLBACK")
       return jsonResponse(403, { message: "This invitation is no longer authorized. Ask a ministry admin for a new invitation." })
     }
@@ -256,6 +271,22 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
       user = userResult.rows[0] || null
     }
 
+    if (invitation.code && userId && !invitation.invited_user_id) {
+      await client.query("ROLLBACK")
+      return jsonResponse(409, { message: "This email now has an account. Reopen the ministry link and sign in." })
+    }
+    if (invitation.code && userId) {
+      const blocked = await client.query(
+        `SELECT 1 FROM ministry_accounts a WHERE a.id=$1 AND (
+          lower(trim(a.email)) IS DISTINCT FROM $2 OR a.status <> 'active'
+          OR EXISTS (SELECT 1 FROM managed_profiles WHERE child_user_id=a.id AND status IN ('active','separation_pending'))
+          OR EXISTS (SELECT 1 FROM ministry_profile_suppressions WHERE user_id=a.id AND reactivated_at IS NULL)
+        )`, [userId, invitation.email])
+      if (blocked.rowCount || !user || !user.username || !user.password_hash) {
+        await client.query("ROLLBACK")
+        return jsonResponse(403, { message: "Please contact an administrator about this profile." })
+      }
+    }
     const needsAccount = !user || !user.username || !user.password_hash
     if (needsAccount && !accountFields) {
       await client.query("ROLLBACK")
@@ -390,7 +421,7 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
 
     await client.query(
       `
-        UPDATE ministry_invitations
+        UPDATE ${responseTable(invitation)}
         SET
           invited_user_id = $1,
           status = 'accepted',
@@ -400,6 +431,12 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
       `,
       [userId, invitation.id]
     )
+    // A verified acceptance supersedes only the same person's request for this ministry.
+    await client.query(
+      `UPDATE ministry_access_requests SET status='approved', reviewed_by=$1,
+        assigned_ministry_id=source_ministry_id, reviewed_at=now(), updated_at=now()
+       WHERE status='pending' AND lower(trim(email))=$2 AND source_ministry_id=ANY($3::UUID[])`,
+      [invitation.requested_by || userId, invitation.email, ministries.map(m => m.id)])
     await queueKlaviyoProfileSync(client, userId)
 
     if (reactivatedSuppression.rowCount) {
@@ -480,7 +517,8 @@ const handler = async (event, onMembershipAccepted) => {
     event.httpMethod === "GET"
       ? event.queryStringParameters?.token?.toString()
       : body.token?.toString()
-  if (!token) return jsonResponse(400, { message: "Invitation token is required" })
+  const shared = ["link_inspect", "link_email", "link_accept", "link_decline"].includes(body?.action)
+  if (!shared && !token) return jsonResponse(400, { message: "Invitation token is required" })
 
   const client = new Client({
     connectionString,
@@ -488,6 +526,12 @@ const handler = async (event, onMembershipAccepted) => {
   })
   try {
     await client.connect()
+    if (shared) {
+      return await respondToLink(client, event, body, jsonResponse, personalToken =>
+        body.action === "link_decline"
+          ? declineInvitation(client, personalToken)
+          : acceptInvitation(client, personalToken, {}, jwtSecret, onMembershipAccepted, event.headers))
+    }
     if (event.httpMethod === "GET") {
       return await loadInvitationResponse(client, token)
     }

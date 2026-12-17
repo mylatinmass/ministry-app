@@ -910,7 +910,7 @@ const PlaceholderContent = ({ section, activeAction }) => (
 const templateActions = [
   { id: "new-template", label: "Create or edit" },
   { id: "duplicate", label: "Duplicate" },
-  { id: "archive", label: "Archive or restore" },
+  { id: "archive", label: "Archive, restore or delete" },
 ]
 
 const MinistryTemplateSettings = ({ data }) => {

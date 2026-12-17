@@ -50,6 +50,10 @@ const handler = async (event, notifyAdmins) => {
     return jsonResponse(404, { message: invalidLink })
   }
 
+  if (providedCode && !isLookup) {
+    return jsonResponse(409, { message: "This link is an invitation. Refresh the page to join directly." })
+  }
+
   const firstName = cleanText(body.firstName, 100)
   const lastName = cleanText(body.lastName, 100)
   const email = normalizeEmail(body.email)

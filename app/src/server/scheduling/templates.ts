@@ -1310,18 +1310,10 @@ const updateTemplateMinistryBlock = async (
   return { id: templateId, version: nextVersion }
 }
 
-const setTemplateStatus = async (
-  client: PoolClient,
-  context: any,
-  templateId: string,
-  status: string,
-) => {
-  if (!["active", "inactive", "archived"].includes(status)) {
-    throw Object.assign(new Error("Invalid template status"), { status: 400 })
-  }
+const lockManagedTemplate = async (client: PoolClient, context: any, templateId: string) => {
   const result = await client.query(
     `
-      SELECT id, ministry_id, status
+      SELECT id, ministry_id, name, version, status
       FROM templates
       WHERE id = $1
       FOR UPDATE
@@ -1333,6 +1325,58 @@ const setTemplateStatus = async (
     throw Object.assign(new Error("Template not found"), { status: 404 })
   }
   await requireMinistryAccess(client, context.user, template.ministry_id, true)
+  return template
+}
+
+const requireNoOngoingSeries = async (client: PoolClient, templateId: string) => {
+  const series = await client.query(
+    `SELECT 1 FROM event_recurring_series
+     WHERE stopped_at IS NULL AND lower(trim(event_input->>'templateId')) = lower($1::TEXT)
+     LIMIT 1`, [templateId],
+  )
+  if (series.rowCount) {
+    throw Object.assign(new Error("An ongoing series uses this template. Change its template or stop the series in Chapel Settings first."), { status: 409 })
+  }
+}
+
+const deleteTemplate = async (client: PoolClient, context: any, templateId: string) => {
+  const template = await lockManagedTemplate(client, context, templateId)
+  await requireNoOngoingSeries(client, template.id)
+  const usage = await client.query(
+    `SELECT
+       EXISTS (SELECT 1 FROM events WHERE template_id = $1)
+       OR EXISTS (SELECT 1 FROM event_ministries em JOIN template_ministries tm
+         ON tm.id = em.template_ministry_id WHERE tm.template_id = $1)
+       OR EXISTS (SELECT 1 FROM event_responsibilities er JOIN template_responsibilities tr
+         ON tr.id = er.template_responsibility_id WHERE tr.template_id = $1)
+       OR EXISTS (SELECT 1 FROM telegram_event_drafts WHERE template_id = $1) AS used,
+       EXISTS (SELECT 1 FROM chapel_observances WHERE default_template_id = $1) AS chapel_default`,
+    [template.id],
+  )
+  if (usage.rows[0].chapel_default) {
+    throw Object.assign(new Error("Change the default template in Chapel observances before deleting this template."), { status: 409 })
+  }
+  if (usage.rows[0].used) {
+    throw Object.assign(new Error("An event or draft uses this template. Archive it to keep the event history."), { status: 409 })
+  }
+  await client.query("DELETE FROM templates WHERE id = $1", [template.id])
+  await writeSchedulingAudit(client, context, {
+    action: "template.deleted", entityType: "template", entityId: template.id,
+    ministryId: template.ministry_id, beforeData: template,
+  })
+}
+
+const setTemplateStatus = async (
+  client: PoolClient,
+  context: any,
+  templateId: string,
+  status: string,
+) => {
+  if (!["active", "inactive", "archived"].includes(status)) {
+    throw Object.assign(new Error("Invalid template status"), { status: 400 })
+  }
+  const template = await lockManagedTemplate(client, context, templateId)
+  if (status !== "active") await requireNoOngoingSeries(client, template.id)
   await client.query(
     `UPDATE templates SET status = $2, updated_at = now() WHERE id = $1`,
     [templateId, status],
@@ -1501,7 +1545,9 @@ export const handleTemplates = async (request: Request) => {
       await client.query("BEGIN")
       try {
         let propagation: any = null
-        if (body.action === "set_status") {
+        if (body.action === "delete_template") {
+          await deleteTemplate(client, context, templateId)
+        } else if (body.action === "set_status") {
           await setTemplateStatus(
             client,
             context,
@@ -1588,7 +1634,7 @@ export const handleTemplates = async (request: Request) => {
           })
         }
         return json({
-          message: "Template updated",
+          message: body.action === "delete_template" ? "Template deleted" : "Template updated",
           templateId,
           affectedEventCount: propagation?.affectedEventCount || 0,
           removedPositionCount: propagation?.removedPositionCount || 0,

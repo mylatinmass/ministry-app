@@ -448,7 +448,12 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
     }
   }
 
-  const setTemplateStatus = async (template, status) => {
+  const manageTemplate = async (template, status) => {
+    const deleting = status === "delete"
+    if (deleting && !window.confirm(
+      `Permanently delete “${template.name}” and its version history? This cannot be undone.`,
+    )) return
+    setIsSaving(true)
     setMessage("")
     setErrorMessage("")
     try {
@@ -458,9 +463,9 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
           method: "PATCH",
           headers: requestHeaders(),
           body: JSON.stringify({
-            action: "set_status",
+            action: deleting ? "delete_template" : "set_status",
             templateId: template.id,
-            status,
+            status: deleting ? undefined : status,
           }),
         },
       )
@@ -468,10 +473,16 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
       if (!response.ok) {
         throw new Error(result.message || "Unable to update template")
       }
-      setMessage(status === "archived" ? "Template archived." : "Template restored.")
+      if (form.templateId === template.id && status !== "active") {
+        setForm(initialForm(data.ministry.id))
+        setEditingMinistryId("")
+      }
+      setMessage(deleting ? "Template deleted." : status === "archived" ? "Template archived." : "Template restored.")
       await loadTemplates()
     } catch (error) {
       setErrorMessage(error.message)
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -590,7 +601,7 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
                 <button
                   type="button"
                   onClick={() => duplicateTemplate(template)}
-                  disabled={!template.canEditTemplate}
+                  disabled={isSaving || !template.canEditTemplate}
                   className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34]"
                 >
                   <DocumentDuplicateIcon className="size-4" />
@@ -600,16 +611,24 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
                 <button
                   type="button"
                   onClick={() =>
-                    setTemplateStatus(
+                    manageTemplate(
                       template,
                       template.status === "archived" ? "active" : "archived",
                     )
                   }
-                  disabled={!template.canEditTemplate}
+                  disabled={isSaving || !template.canEditTemplate}
                   className="mt-5 inline-flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:border-[#C1A387]"
                 >
                   <ArchiveBoxIcon className="size-4" />
                   {template.status === "archived" ? "Restore" : "Archive"}
+                </button>
+              )}
+              {activeAction.id === "archive" && template.canEditTemplate && (
+                <button type="button" disabled={isSaving} onClick={() => manageTemplate(template, "delete")}
+                  aria-label={`Delete ${template.name}`}
+                  className="ml-2 mt-5 inline-flex items-center gap-2 rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+                  <TrashIcon className="size-4" />
+                  Delete
                 </button>
               )}
             </article>

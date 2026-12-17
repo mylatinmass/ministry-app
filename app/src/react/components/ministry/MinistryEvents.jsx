@@ -1,3 +1,4 @@
+import { deadlineLead, recurringDeadline } from "./recurringDeadline.mjs"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import EventNotesField from "./EventNotesField"
 import * as React from "react"
@@ -215,6 +216,7 @@ const initialForm = (date = "") => ({
   endDate: "",
   allDay: false,
   confirmationDeadline: "",
+  rsvpLead: deadlineLead(),
   recurrenceFrequency: "none",
   recurrenceInterval: 1,
   recurrenceWeekday: 5,
@@ -335,6 +337,7 @@ const formForExistingEvent = (event, updateScope = "this_event") => {
     startTime: toInputValue(event.start_time),
     endTime: toInputValue(event.end_time),
     confirmationDeadline: toInputValue(event.confirmation_deadline_at),
+    rsvpLead: deadlineLead(event.start_time, event.confirmation_deadline_at),
     recurrenceFrequency: recurrence.frequency || "none",
     recurrenceInterval: Number(recurrence.interval || 1),
     recurrenceWeekday: Number(recurrence.weekday ?? 5),
@@ -405,7 +408,8 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
   const deadlineValue = form.confirmationDeadline || toInputValue(
     new Date(new Date(schedulingStartTime || toInputValue(new Date())).getTime() - 3_600_000),
   )
-  const deadlineTooLate = Boolean(form.confirmationDeadline && schedulingStartTime &&
+  const relativeDeadline = form.recurrenceFrequency !== "none"
+  const deadlineTooLate = Boolean(!relativeDeadline && form.confirmationDeadline && schedulingStartTime &&
     form.confirmationDeadline >= schedulingStartTime)
   const [showTemplateForm, setShowTemplateForm] = React.useState(false)
   const closeTemplateForm = React.useCallback(() => setShowTemplateForm(false), [])
@@ -888,8 +892,9 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
             ? "this_and_future"
             : "this_event"
           : form.updateScope
+      const { rsvpLead, ...eventFields } = form
       const body = {
-        ...form,
+        ...eventFields,
         ministryId: data.ministry.id,
         ...(isNewEvent && activeAction.mcpDraft ? { mcpDraftId: activeAction.mcpDraft.id } : {}),
         startTime: new Date(schedulingStartTime).toISOString(),
@@ -906,9 +911,9 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                 ? { ...item, audienceScope: "ministry" }
                 : item),
         } : {}),
-        confirmationDeadline: form.confirmationDeadline
-          ? new Date(form.confirmationDeadline).toISOString()
-          : null,
+        confirmationDeadline: relativeDeadline
+          ? recurringDeadline(schedulingStartTime, rsvpLead)
+          : form.confirmationDeadline ? new Date(form.confirmationDeadline).toISOString() : null,
         recurrence: {
           frequency: form.recurrenceFrequency,
           interval: Number(form.recurrenceInterval),
@@ -1422,23 +1427,48 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
             </>}
             <fieldset className="min-w-0 sm:col-span-2">
               <legend className="text-sm font-semibold text-gray-700">RSVP deadline</legend>
-              <div className="mt-2 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2 sm:gap-3">
-                <EventDateSelect label="RSVP date" value={deadlineValue.slice(0, 10)} max={schedulingStartTime.slice(0, 10)}
-                  placeholder={!form.confirmationDeadline && "Select date"}
-                  onChange={(date) => updateField("confirmationDeadline", `${date}T${deadlineValue.slice(11, 16)}`)} />
-                <EventTimeSelect label="RSVP time" value={deadlineValue}
-                  placeholder={!form.confirmationDeadline && "Select time"}
-                  onChange={(time) => updateField("confirmationDeadline", `${deadlineValue.slice(0, 10)}T${time}`)} />
-              </div>
-              <div className="mt-2 flex items-start justify-between gap-2 text-xs text-gray-500">
-                {deadlineTooLate
-                  ? <span role="alert" className="text-red-700">Choose a deadline before the event starts.</span>
-                  : <span>Optional. The app chooses a deadline if you leave it blank.</span>}
-                {form.confirmationDeadline && (
-                  <button type="button" onClick={() => updateField("confirmationDeadline", "")}
-                    className="shrink-0 font-semibold text-[#6f4f34] hover:underline">Clear</button>
-                )}
-              </div>
+              {relativeDeadline ? (
+                <>
+                  <div className="mt-2 flex flex-wrap items-end gap-3">
+                    {["days", "hours", ...(form.rsvpLead.minutes !== "" ? ["minutes"] : [])].map(unit => (
+                      <label key={unit} className="text-sm font-medium text-gray-700">
+                        {unit[0].toUpperCase() + unit.slice(1)}
+                        <input type="number" inputMode="numeric" min="0" step="1" placeholder="0"
+                          max={unit === "minutes" ? 59 : undefined}
+                          value={form.rsvpLead[unit]}
+                          onChange={event => updateField("rsvpLead", { ...form.rsvpLead, [unit]: event.target.value })}
+                          className="mt-1 block w-24 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-base" />
+                      </label>
+                    ))}
+                    <span className="py-2 text-sm text-gray-600">before each event</span>
+                    {Object.values(form.rsvpLead).some(value => value !== "") && (
+                      <button type="button" onClick={() => updateField("rsvpLead", deadlineLead())}
+                        className="py-2 text-sm font-semibold text-[#6f4f34] hover:underline">Clear</button>
+                    )}
+                  </div>
+                  <p className="mt-2 text-xs text-gray-500">Optional. Each day counts as 24 hours.</p>
+                </>
+              ) : (
+                <>
+                  <div className="mt-2 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2 sm:gap-3">
+                    <EventDateSelect label="RSVP date" value={deadlineValue.slice(0, 10)} max={schedulingStartTime.slice(0, 10)}
+                      placeholder={!form.confirmationDeadline && "Select date"}
+                      onChange={(date) => updateField("confirmationDeadline", `${date}T${deadlineValue.slice(11, 16)}`)} />
+                    <EventTimeSelect label="RSVP time" value={deadlineValue}
+                      placeholder={!form.confirmationDeadline && "Select time"}
+                      onChange={(time) => updateField("confirmationDeadline", `${deadlineValue.slice(0, 10)}T${time}`)} />
+                  </div>
+                  <div className="mt-2 flex items-start justify-between gap-2 text-xs text-gray-500">
+                    {deadlineTooLate
+                      ? <span role="alert" className="text-red-700">Choose a deadline before the event starts.</span>
+                      : <span>Optional. The app chooses a deadline if you leave it blank.</span>}
+                    {form.confirmationDeadline && (
+                      <button type="button" onClick={() => updateField("confirmationDeadline", "")}
+                        className="shrink-0 font-semibold text-[#6f4f34] hover:underline">Clear</button>
+                    )}
+                  </div>
+                </>
+              )}
             </fieldset>
             {canManageRecurrence &&
               ((creatingRepeatingEvent && !form.eventId && !form.sourceEventId) ||

@@ -1,3 +1,5 @@
+import MemberSort, { sortMembers } from "./MemberSort"
+import NewMemberBadge from "./NewMemberBadge"
 import PrivateInviteLink from "./PrivateInviteLink"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import MinistryInviteLink from "./MinistryInviteLink"
@@ -99,6 +101,7 @@ const MinistryMembers = ({ data, activeAction }) => {
   const [newGroupAutomatic, setNewGroupAutomatic] = React.useState(false)
   const [levelDrafts, setLevelDrafts] = React.useState({})
   const [groupDrafts, setGroupDrafts] = React.useState({})
+  const [memberOrder, setMemberOrder] = React.useState("lastAsc")
   const [selectedMemberId, setSelectedMemberId] = React.useState("")
   const [showExistingMembers, setShowExistingMembers] = React.useState(false)
   const [existingMemberSearch, setExistingMemberSearch] = React.useState("")
@@ -813,8 +816,9 @@ const MinistryMembers = ({ data, activeAction }) => {
                 level below it.
               </p>
             </div>
+            <div className="mb-4"><MemberSort value={memberOrder} onChange={setMemberOrder} /></div>
             <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-              {memberData.members.map((member) => (
+              {sortMembers(memberData.members, memberOrder).map((member) => (
                 <button
                   key={member.id}
                   type="button"
@@ -823,7 +827,7 @@ const MinistryMembers = ({ data, activeAction }) => {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-gray-900">
-                      {member.firstName} {member.lastName}
+                      {member.firstName} {member.lastName} <NewMemberBadge membership={member} />
                       {member.backgroundCheckVerified && (
                         <ShieldCheckIcon className="ml-1.5 inline size-5 text-orange-500" aria-label="Background check verified" />
                       )}
@@ -862,6 +866,7 @@ const MinistryMembers = ({ data, activeAction }) => {
                           <ShieldCheckIcon className="ml-2 inline size-6 text-orange-500" aria-label="Background check verified" />
                         )}
                       </h4>
+                      <NewMemberBadge membership={member} showDate />
                     </div>
                     <button type="button" onClick={() => setSelectedMemberId("")} className="text-sm font-semibold text-[#6f4f34] hover:underline">Close</button>
                   </div>
@@ -1007,6 +1012,7 @@ const MinistryMembers = ({ data, activeAction }) => {
           <div>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h3 className="century-font text-2xl text-gray-900">Active roster</h3>
+              <MemberSort value={memberOrder} onChange={setMemberOrder} />
               {memberData.canAddExisting && (
                 <button
                   type="button"
@@ -1060,21 +1066,22 @@ const MinistryMembers = ({ data, activeAction }) => {
               </form>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
-              {memberData.members.map((member) => (
+              {sortMembers(memberData.members, memberOrder).map((member) => (
                 <button
                   key={member.id}
                   type="button"
                   onClick={() => setSelectedMemberId(member.id)}
                   aria-pressed={selectedMemberId === member.id}
-                  className={`flex w-full items-center gap-2 rounded-2xl border bg-white px-4 py-4 text-left shadow-sm transition hover:border-[#C1A387] hover:shadow-md ${
+                  className={`flex w-full flex-wrap items-center gap-2 rounded-2xl border bg-white px-4 py-4 text-left shadow-sm transition hover:border-[#C1A387] hover:shadow-md ${
                     selectedMemberId === member.id
                       ? "border-[#896542] ring-2 ring-[#f4ede6]"
                       : "border-gray-100"
                   }`}
                 >
-                  <span className="min-w-0 flex-1 truncate font-semibold text-gray-900">
+                  <span className="min-w-28 flex-1 truncate font-semibold text-gray-900">
                     {member.firstName} {member.lastName}
                   </span>
+                  <NewMemberBadge membership={member} />
                   <span className="shrink-0 rounded-full bg-[#f4ede6] px-2.5 py-1 text-xs font-semibold text-[#896542]">
                     {roleLabels[member.level]}
                   </span>
@@ -1097,6 +1104,7 @@ const MinistryMembers = ({ data, activeAction }) => {
                       <h4 className="mt-1 century-font text-2xl text-gray-900">
                         {member.firstName} {member.lastName}
                       </h4>
+                      <NewMemberBadge membership={member} showDate />
                     </div>
                     <button type="button" onClick={() => setSelectedMemberId("")} className="text-sm font-semibold text-[#6f4f34] hover:underline">Close</button>
                   </div>
@@ -1203,9 +1211,9 @@ const MinistryMembers = ({ data, activeAction }) => {
                 <p className="rounded-xl border border-dashed border-gray-200 p-5 text-center text-sm text-gray-500">No child membership requests.</p>
               )}
             </div>
-            <h3 className="mb-1 century-font text-xl text-gray-900">Pending invited members</h3>
+            <h3 className="mb-1 century-font text-xl text-gray-900">Invitations awaiting a response</h3>
             <p className="mb-4 text-xs leading-relaxed text-gray-500">
-              Super Admins and the person who sent an invitation can see the pending recipient.
+              Already approved. Each recipient needs to accept or create an account.
             </p>
             <MinistryPendingInvitations
               invitations={memberData.invitations}

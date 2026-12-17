@@ -32,6 +32,19 @@ test("12 consecutive shifts cross midnight and end 12 hours later", () => {
   assert.throws(() => api.signupDetails({contributions_enabled:true}, {}, {contribution:"x".repeat(151)}))
 })
 
+test("staffing changes openings independently of duration", () => {
+  const start = new Date("2099-01-02T00:30Z")
+  const input = { responsibilityType: "time_slot", quantityNeeded: 12, peoplePerSlot: 2 }
+  const template = [{ responsibility_type: "time_slot", quantity_needed: 12, volunteer_options: api.volunteerOptions(input) }]
+  const rows = api.expandShifts(template)
+  assert.equal(rows.length, 12)
+  assert.equal(rows.reduce((n, row) => n + row.quantity_needed, 0), 24)
+  assert.equal(rows[1].relative_start_minutes, 60)
+  for (const source of [template, rows]) assert.equal(api.shiftEnd(start, start, source).toISOString(), "2099-01-02T12:30:00.000Z")
+  assert.throws(() => api.volunteerOptions({ ...input, peoplePerSlot: 0 }))
+  assert.deepEqual(api.volunteerOptions({ ...input, responsibilityType: "food" }), {unit:"piece"})
+})
+
 test("application role signup, privacy, remaining units, cancellation and conflicts", {skip: !process.env.MINISTRY_TEST_SOCKET}, async () => {
   const db = new pg.Client({host:process.env.MINISTRY_TEST_SOCKET, port:55488, user:"ministry_test", database:"postgres"})
   await db.connect()

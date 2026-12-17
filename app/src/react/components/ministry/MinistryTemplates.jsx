@@ -970,6 +970,7 @@ export function MinistryBlock({
                   <option value="standard">{responsibility.isPublicAssignment ? "Public volunteer" : "Specific position"}</option>
                   <option value="all_available_members">Expected ministry attendance</option>
                 </select>
+                {responsibility.responsibilityType !== "time_slot" && (
                 <input
                   type="number"
                   min="1"
@@ -986,6 +987,7 @@ export function MinistryBlock({
                   disabled={responsibility.assignmentMode === "all_available_members"}
                   className="h-10 rounded-lg border border-gray-200 px-3 text-sm"
                 />
+                )}
                 <button
                   type="button"
                   onClick={() =>

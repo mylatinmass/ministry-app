@@ -5836,7 +5836,7 @@ const mutateEventResponsibility = async (
       await validateRequiredMinistryLevel(client, input.requiredLevelId, ministryId)
       await validateRequiredGroup(client, input.requiredGroupId, ministryId)
     }
-    const options = isPublicAssignment ? volunteerOptions(body) : {}
+    const options = isPublicAssignment || input.responsibilityType === "time_slot" ? volunteerOptions(body) : {}
     const rows = expandShifts([{ responsibility_type: input.responsibilityType, quantity_needed: input.quantityNeeded,
       relative_start_minutes: input.relativeStartMinutes, volunteer_options: options }])
     const createdRows = []
@@ -6102,7 +6102,9 @@ const mutateEventResponsibility = async (
           input.requiredGroupId,
           input.relativeStartMinutes,
           input.instructions,
-          JSON.stringify(isPublicAssignment ? { ...volunteerOptions(body), index: target.volunteer_options?.index } : target.volunteer_options),
+          JSON.stringify(input.responsibilityType === "time_slot"
+            ? { ...volunteerOptions({ ...body, peoplePerSlot: input.quantityNeeded }), index: target.volunteer_options?.index ?? 0 }
+            : isPublicAssignment ? volunteerOptions(body) : {}),
         ],
       )
       const updated = updatedResult.rows[0]

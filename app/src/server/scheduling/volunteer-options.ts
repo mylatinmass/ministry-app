@@ -11,6 +11,9 @@ export function volunteerOptions(input: any) {
     return { unit }
   }
   if (type !== "time_slot") return {}
+  const peoplePerSlot = Number(input.peoplePerSlot ?? 1)
+  if (!Number.isInteger(peoplePerSlot) || peoplePerSlot < 1 || peoplePerSlot > 100)
+    throw Object.assign(new Error("Choose 1–100 people per slot"), { status: 400 })
   const qty = Number(input.durationQty ?? 1)
   const unit = input.durationUnit ?? "hour"
   const minutes = unit === "hour" ? qty * 60 : qty
@@ -18,7 +21,7 @@ export function volunteerOptions(input: any) {
       minutes > 10080 || !Number.isInteger(Number(input.quantityNeeded)) ||
       Number(input.quantityNeeded) < 1 || Number(input.quantityNeeded) > 100)
     throw Object.assign(new Error("Choose 1–100 shifts and a valid duration"), { status: 400 })
-  return { minutes, durationQty: qty, durationUnit: unit }
+  return { minutes, peoplePerSlot, durationQty: qty, durationUnit: unit }
 }
 
 export function expandShifts(rows: any[]) {
@@ -26,7 +29,7 @@ export function expandShifts(rows: any[]) {
     const options = row.volunteer_options
     if (row.responsibility_type !== "time_slot" || !options?.minutes || options.index != null) return [row]
     return Array.from({ length: row.quantity_needed }, (_, index) => ({
-      ...row, quantity_needed: 1, volunteer_options: { ...options, index },
+      ...row, quantity_needed: options.peoplePerSlot ?? 1, volunteer_options: { ...options, index },
       relative_start_minutes: Number(row.relative_start_minutes || 0) + index * options.minutes,
     }))
   })
@@ -37,7 +40,7 @@ export function shiftEnd(start: Date, end: Date, rows: any[]) {
     const minutes = row.volunteer_options?.minutes
     if (!minutes || row.responsibility_type !== "time_slot") return latest
     return Math.max(latest, start.getTime() + (Number(row.relative_start_minutes || 0) +
-      minutes * Number(row.quantity_needed)) * 60000)
+      minutes * (row.volunteer_options.index == null ? Number(row.quantity_needed) : 1)) * 60000)
   }, end.getTime()))
 }
 

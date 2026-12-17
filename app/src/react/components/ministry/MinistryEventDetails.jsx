@@ -2364,7 +2364,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     <option value="time_slot">Time slot</option>
                   </select>
                 </label>
-                {editingPublicVolunteer && <VolunteerFields item={responsibilityForm} change={updateResponsibilityField} />}
+                {(editingPublicVolunteer || responsibilityForm.responsibilityType === "time_slot") && <VolunteerFields item={responsibilityForm} change={updateResponsibilityField} />}
                 {!editingPublicVolunteer && (
                 <label className="text-sm font-semibold text-gray-700">
                   Assignment mode
@@ -2408,6 +2408,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                   </select>
                 </label>
                 )}
+                {responsibilityForm.responsibilityType !== "time_slot" && (
                 <label className="text-sm font-semibold text-gray-700">
                   Quantity
                   <input
@@ -2426,6 +2427,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     className="mt-2 h-10 w-full rounded-lg border border-gray-200 px-3 font-normal"
                   />
                 </label>
+                )}
                 {!editingPublicVolunteer && (
                 <label className="text-sm font-semibold text-gray-700">
                   Required ministry level

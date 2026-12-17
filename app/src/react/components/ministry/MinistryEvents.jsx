@@ -19,7 +19,7 @@ import { MINISTRY_SESSION_KEY } from "./MinistryLogin"
 import MinistryEventAi from "./MinistryEventAi"
 import { applyMcpEventDraft } from "./eventAiForm"
 import MinistryOrdoReference from "./MinistryOrdoReference"
-import MinistryTemplates from "./MinistryTemplates"
+import MinistryTemplates, { MinistryBlock } from "./MinistryTemplates"
 import useAccessibleDialog from "../../hooks/useAccessibleDialog"
 import {
   downloadEventSchedulePdf,
@@ -207,7 +207,8 @@ const initialForm = (date = "") => ({
   postalCode: "",
   country: "",
   notes: "",
-  participatingMinistryIds: [],
+  participatingMinistryIds: null,
+  ministrySettings: {},
   allMembersSelected: false,
   useTemplatePositions: false,
   roomIds: [],
@@ -241,6 +242,7 @@ const cloneFormForEvent = (event) => ({
   startTime: nextWeekInputValue(event.start_time),
   endTime: nextWeekInputValue(event.end_time),
   participationType: event.participation_type || "members",
+    contributionsEnabled: Boolean(event.contributions_enabled),
   visibility: event.visibility || "public",
   copySourceRoster: true,
 })
@@ -344,6 +346,7 @@ const formForExistingEvent = (event, updateScope = "this_event") => {
     recurrenceOrdinal: Number(recurrence.ordinal || 1),
     updateScope,
     participationType: event.participation_type || "members",
+    contributionsEnabled: Boolean(event.contributions_enabled),
     visibility: event.visibility || "public",
   }
 }
@@ -368,6 +371,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
   )
   const [templates, setTemplates] = React.useState([])
   const [managedMinistries, setManagedMinistries] = React.useState([])
+  const [levels, setLevels] = React.useState([])
   const availableMinistries = ministries || managedMinistries
   const ministryChoices = availableMinistries.some((ministry) => ministry.id === data.ministry.id)
     ? availableMinistries : [data.ministry, ...availableMinistries]
@@ -379,13 +383,21 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
   const isNewEvent = !form.eventId && !form.sourceEventId
   const selectedMinistryIds = form.allMembersSelected
     ? ministryChoices.map((ministry) => ministry.id)
-    : form.participatingMinistryIds
+    : form.participatingMinistryIds ?? [data.ministry.id]
+  const eventMinistries = ministryChoices.filter(item => selectedMinistryIds.includes(item.id))
+    .map(item => managedMinistries.find(managed => managed.id === item.id) || item)
+  const ministryBlocks = eventMinistries.map(item => ({
+    ministryId: item.id, isRequired: true, instructions: "", groupIds: [],
+    ...form.ministrySettings?.[item.id],
+  }))
   const selectedMinistryNames = ministryChoices
     .filter((ministry) => selectedMinistryIds.includes(ministry.id))
     .map((ministry) => ministry.name)
   const canAddAttendanceCall = form.visibility !== "private" && form.participationType !== "volunteers"
   const canAddPublicPosition = form.participationType !== "members" && form.visibility === "public"
-  const inlinePositions = form.inlineResponsibilities.filter(position => position.isPublicAssignment
+  const inlinePositions = form.inlineResponsibilities
+    .filter(position => !position.ministryId || selectedMinistryIds.includes(position.ministryId))
+    .filter(position => position.isPublicAssignment
     ? canAddPublicPosition
     : form.participationType !== "volunteers" && (canAddAttendanceCall || position.assignmentMode === "standard"))
   const startDate = form.startTime.slice(0, 10)
@@ -418,7 +430,9 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
   const [isSaving, setIsSaving] = React.useState(false)
   const [templatePreview, setTemplatePreview] = React.useState(null)
   const [assignmentCandidates, setAssignmentCandidates] = React.useState({})
-  const [availableMinistryMembers, setAvailableMinistryMembers] = React.useState([])
+  const [availableMinistryMembers, setAvailableMinistryMembers] = React.useState({})
+  const previewIds = [...new Set(inlinePositions.filter(item => !item.isPublicAssignment)
+    .map(item => item.ministryId || data.ministry.id))].join(",")
   const [memberPreview, setMemberPreview] = React.useState(null)
   const [assignmentSelections, setAssignmentSelections] = React.useState({})
   const [isLoadingCandidates, setIsLoadingCandidates] = React.useState(false)
@@ -489,6 +503,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
       )
       setEvents(eventResult.events)
       setManagedMinistries(templateResult.manageableMinistries || [])
+      setLevels(templateResult.levels || [])
       setRooms(eventResult.rooms || [])
     } catch (error) {
       setErrorMessage(error.message)
@@ -587,39 +602,42 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
       !schedulingEndTime ||
       form.participationType === "volunteers"
     ) {
-      setAvailableMinistryMembers([])
+      setAvailableMinistryMembers({})
       setMemberPreview(null)
       return undefined
     }
     const start = new Date(schedulingStartTime)
     const end = new Date(schedulingEndTime)
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
-      setAvailableMinistryMembers([])
+      setAvailableMinistryMembers({})
       return undefined
     }
     const controller = new AbortController()
     const expectedAttendance = form.inlineResponsibilities.find(
-      (item) => item.assignmentMode === "all_available_members",
+      (item) => !item.ministryId && item.assignmentMode === "all_available_members",
     )
     const timer = window.setTimeout(async () => {
       try {
-        const response = await fetch(getFunctionEndpoint("scheduling/events"), {
-          method: "POST",
-          headers: requestHeaders(),
-          signal: controller.signal,
-          body: JSON.stringify({
-            action: "preview_ministry_members",
-            ministryId: data.ministry.id,
-            startTime: start.toISOString(),
-            endTime: end.toISOString(),
-            audienceScope: expectedAttendance?.audienceScope || "ministry",
-            requiredLevelId: expectedAttendance?.requiredLevelId || "",
-          }),
-        })
-        const result = await response.json()
-        if (!response.ok) throw new Error(result.message || "Unable to load members")
-        setAvailableMinistryMembers(result.members || [])
-        setMemberPreview(result.preview || null)
+        const results = await Promise.all(previewIds.split(",").filter(Boolean).map(async ministryId => {
+          const response = await fetch(getFunctionEndpoint("scheduling/events"), {
+            method: "POST",
+            headers: requestHeaders(),
+            signal: controller.signal,
+            body: JSON.stringify({
+              action: "preview_ministry_members",
+              ministryId,
+              startTime: start.toISOString(),
+              endTime: end.toISOString(),
+              audienceScope: "ministry",
+              requiredLevelId: expectedAttendance?.requiredLevelId || "",
+            }),
+          })
+          const result = await response.json()
+          if (!response.ok) throw new Error(result.message || "Unable to load members")
+          return [ministryId, result]
+        }))
+        setAvailableMinistryMembers(Object.fromEntries(results.map(([id, result]) => [id, result.members || []])))
+        setMemberPreview(expectedAttendance?.audienceScope === "all" ? null : results[0]?.[1].preview || null)
       } catch (error) {
         if (error.name !== "AbortError") setErrorMessage(error.message)
       }
@@ -635,7 +653,8 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     form.participationType,
     form.sourceEventId,
     schedulingStartTime,
-    form.inlineResponsibilities,
+    previewIds,
+    form.inlineResponsibilities.find(item => !item.ministryId)?.audienceScope,
   ])
 
   React.useEffect(() => {
@@ -744,7 +763,8 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
       ...current,
       templateId,
       title: current.title || template?.name || "",
-      participationType: current.participationType,
+      participationType: template?.participationType || current.participationType,
+      useTemplatePositions: ["volunteers", "both"].includes(template?.participationType) || current.useTemplatePositions,
       visibility: privateByDefault ? "private" : current.visibility,
       roomIds:
         data.ministry?.slug === "priests" && current.roomIds.length === 0
@@ -759,8 +779,8 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
 
   const changeSelectedMinistry = (ministryId, checked) => {
     const nextIds = checked
-      ? [...form.participatingMinistryIds, ministryId]
-      : form.participatingMinistryIds.filter((id) => id !== ministryId)
+      ? [...selectedMinistryIds, ministryId]
+      : selectedMinistryIds.filter((id) => id !== ministryId)
     updateField("participatingMinistryIds", nextIds)
     if (!nextIds.length || nextIds.includes(data.ministry.id)) return
     const nextMinistry = ministryChoices.find((ministry) => ministry.id === nextIds[0])
@@ -775,7 +795,22 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     setAssignmentSelections((current) => ({ ...current, [slotKey]: userId }))
   }
 
-  const addInlineResponsibility = (assignmentMode = "standard", isPublicAssignment = false) => {
+  const eligibleForPosition = (item, block) => {
+    const level = levels.find(entry => entry.id === item.requiredLevelId)
+    return (availableMinistryMembers[item.ministryId] || []).filter(member =>
+      (!level || (member.levelRank != null && member.levelRank >= level.rankOrder)) &&
+      (!item.requiredGroupId || member.groupIds?.includes(item.requiredGroupId)) &&
+      (!block.groupIds.length || block.groupIds.some(id => member.groupIds?.includes(id))))
+  }
+
+  const updateBlock = (id, field, value) => setForm(current => ({
+    ...current,
+    inlineResponsibilities: field === "groupIds" ? current.inlineResponsibilities.map(item =>
+      (item.ministryId || data.ministry.id) === id ? { ...item, preferredAssigneeUserId: "" } : item) : current.inlineResponsibilities,
+    ministrySettings: { ...current.ministrySettings, [id]: { ...current.ministrySettings?.[id], [field]: value } },
+  }))
+
+  const addInlineResponsibility = (assignmentMode = "standard", isPublicAssignment = false, ministryId = "") => {
     const key = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     setForm((current) => ({
       ...current,
@@ -783,6 +818,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
         ...current.inlineResponsibilities,
         {
           key,
+          ministryId,
           name:
             assignmentMode === "all_available_members"
               ? "Expected ministry attendance"
@@ -806,7 +842,15 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     setForm((current) => ({
       ...current,
       inlineResponsibilities: current.inlineResponsibilities.map((item) =>
-        item.key === key ? { ...item, [field]: value } : item,
+        item.key === key ? {
+          ...item, [field]: value,
+          ...(["ministryId", "requiredLevelId", "requiredGroupId", "assignmentMode"].includes(field)
+            ? { preferredAssigneeUserId: "" } : {}),
+          ...(field === "ministryId" ? { requiredLevelId: "", requiredGroupId: "" } : {}),
+          ...(field === "assignmentMode" && value === "all_available_members"
+            ? { name: "Expected ministry attendance", quantityNeeded: 1, responsibilityType: "position", isRequired: false, substitutionAllowed: false }
+            : {}),
+        } : item,
       ),
     }))
   }
@@ -820,12 +864,15 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     }))
   }
 
+  const publicTemplateTask = item => form.participationType === "volunteers" ||
+    (form.participationType === "both" && (item.open || item.minutes || item.unit))
   const autoAssign = () => {
     const selected = new Set(
       Object.values(assignmentSelections).filter(Boolean),
     )
     const next = { ...assignmentSelections }
     for (const responsibility of selectedTemplate?.responsibilities || []) {
+      if (publicTemplateTask(responsibility)) continue
       const candidates = assignmentCandidates[responsibility.id] || []
       for (let index = 0; index < responsibility.quantityNeeded; index += 1) {
         const slotKey = `${responsibility.id}:${index}`
@@ -880,7 +927,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     setMessage("")
     setErrorMessage("")
     try {
-      if (isNewEvent && form.participationType === "members" && !selectedMinistryIds.length) {
+      if (isNewEvent && !selectedMinistryIds.length) {
         throw new Error("Select a ministry or choose All Members.")
       }
       if (deadlineTooLate) throw new Error("The RSVP deadline must be before the event starts.")
@@ -892,7 +939,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
             ? "this_and_future"
             : "this_event"
           : form.updateScope
-      const { rsvpLead, ...eventFields } = form
+      const { rsvpLead, ministrySettings, ...eventFields } = form
       const body = {
         ...eventFields,
         ministryId: data.ministry.id,
@@ -903,9 +950,9 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
         ...(isNewEvent ? {
           location: newEventLocation,
           roomIds: form.venueType === "chapel" ? form.roomIds : [],
-          participatingMinistryIds: form.participationType === "members"
-            ? selectedMinistryIds.filter((id) => id !== data.ministry.id)
-            : [],
+          participatingMinistryIds: selectedMinistryIds.filter((id) => id !== data.ministry.id),
+          ministryBlocks: Object.entries(ministrySettings || {}).filter(([id]) => selectedMinistryIds.includes(id))
+            .map(([ministryId, settings]) => ({ ministryId, ...settings })),
           inlineResponsibilities: inlinePositions
               .map((item) => form.visibility === "ministry" && item.audienceScope === "all"
                 ? { ...item, audienceScope: "ministry" }
@@ -1677,7 +1724,13 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                 <option value="both">Members and public volunteers</option>
               </select>
             </label>
-            {isNewEvent && form.participationType === "members" && (
+            {canAddPublicPosition && (
+              <label className="flex items-center gap-2 text-sm font-semibold sm:col-span-2">
+                <input type="checkbox" checked={!!form.contributionsEnabled} onChange={e => updateField("contributionsEnabled", e.target.checked)} />
+                Allow public contributions on every volunteer task
+              </label>
+            )}
+            {isNewEvent && (
               <fieldset className="sm:col-span-2">
                 <legend className="text-sm font-semibold text-gray-700">Select ministries</legend>
                 <div className="mt-2">
@@ -1694,7 +1747,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                     )}
                     <div className="border-t border-gray-100 pt-1">
                       {ministryChoices.map((ministry) => {
-                        const checked = !form.allMembersSelected && form.participatingMinistryIds.includes(ministry.id)
+                        const checked = !form.allMembersSelected && selectedMinistryIds.includes(ministry.id)
                         return (
                           <label key={ministry.id}
                             className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm ${form.allMembersSelected
@@ -1855,111 +1908,68 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
           )}
 
           {isNewEvent && (form.participationType !== "volunteers" || canAddPublicPosition) && (
-              <section className="mt-5 rounded-xl border border-gray-100 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="font-semibold text-gray-900">
-                      Positions
-                    </h3>
-                    <p className="mt-1 text-sm text-gray-500">
-                      Add positions or send an attendance call for this event.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {form.participationType !== "volunteers" && (
-                      <button
-                        type="button"
-                        onClick={() => addInlineResponsibility("standard")}
-                        className="rounded-lg border border-[#C1A387] bg-white px-3 py-2 text-sm font-semibold text-[#6f4f34]"
-                      >
-                        Add required position
-                      </button>
-                    )}
-                    {canAddPublicPosition && (
-                      <button
-                        type="button"
-                        onClick={() => addInlineResponsibility("standard", true)}
-                        className="rounded-lg border border-[#C1A387] bg-white px-3 py-2 text-sm font-semibold text-[#6f4f34]"
-                      >
-                        Add volunteer position
-                      </button>
-                    )}
-                    {canAddAttendanceCall && <button
-                      type="button"
-                      disabled={form.inlineResponsibilities.some(
-                        (item) => item.assignmentMode === "all_available_members",
-                      )}
-                      onClick={() => addInlineResponsibility("all_available_members")}
-                      className="rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-40"
-                    >
-                      Add attendance call
-                    </button>}
-                  </div>
+            <section className="mt-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-semibold text-gray-900">Event responsibilities</h3>
+                {canAddAttendanceCall && !inlinePositions.some(item => !item.ministryId && item.assignmentMode === "all_available_members") && (
+                  <button type="button" onClick={() => addInlineResponsibility("all_available_members")}
+                    className="rounded-lg border border-[#896542] px-3 py-2 text-sm font-semibold text-[#6f4f34]">
+                    Add attendance call
+                  </button>
+                )}
+              </div>
+              {inlinePositions.filter(item => !item.ministryId && item.assignmentMode === "all_available_members").map(item => (
+                <div key={item.key} className="mt-3 flex flex-wrap items-end gap-3">
+                  <label className="min-w-0 flex-1 text-sm font-semibold">Attendance notification
+                    <select value={form.visibility === "ministry" ? "ministry" : item.audienceScope}
+                      onChange={e => updateInlineResponsibility(item.key, "audienceScope", e.target.value)}
+                      className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 font-normal">
+                      <option value="ministry">All members of selected ministries</option>
+                      {canManageRecurrence && form.visibility === "public" && <option value="all">All members</option>}
+                    </select>
+                  </label>
+                  <button type="button" className="p-3 text-sm text-red-700" onClick={() => removeInlineResponsibility(item.key)}>Remove</button>
+                  {memberPreview && selectedMinistryIds.length === 1 && <p className="w-full text-sm text-gray-600">
+                    {memberPreview.expectedCount} expected · {memberPreview.unavailableCount} unavailable · {memberPreview.conflictCount} conflicts
+                  </p>}
                 </div>
-                <div className="mt-4 space-y-3">
-                  {inlinePositions.map((responsibility) => (
-                    <div key={responsibility.key} className="flex flex-wrap items-end gap-3 rounded-xl bg-[#f7f3ef] p-4">
-                      {responsibility.assignmentMode === "all_available_members" ? (
-                        <label className="min-w-0 flex-1 text-sm font-semibold text-gray-700">
-                          Attendance notification
-                          <select value={form.visibility === "ministry" ? "ministry" : responsibility.audienceScope} onChange={(event) =>
-                            updateInlineResponsibility(responsibility.key, "audienceScope", event.target.value)
-                          } className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 font-normal">
-                            <option value="ministry">{form.participationType === "members" ? "All members of selected ministries" : "All members of the lead ministry"}</option>
-                            {canManageRecurrence && form.visibility === "public" && <option value="all">All members</option>}
-                          </select>
-                        </label>
-                      ) : (
-                        <>
-                          <label className="min-w-0 flex-1 text-sm font-semibold text-gray-700">
-                            Position
-                            <input value={responsibility.name} onChange={(event) =>
-                              updateInlineResponsibility(responsibility.key, "name", event.target.value)
-                            } required className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 font-normal" />
-                          </label>
-                          {(responsibility.aiSuggested || responsibility.isPublicAssignment) && (
-                            <label className="w-24 text-sm font-semibold text-gray-700">
-                              Spots
-                              <input type="number" min={1} max={100} required value={responsibility.quantityNeeded}
-                                onChange={(event) => updateInlineResponsibility(responsibility.key, "quantityNeeded", event.target.value)}
-                                className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 font-normal" />
-                            </label>
-                          )}
-                          {responsibility.isPublicAssignment ? (
-                            <p className="rounded-lg bg-white px-3 py-2 text-sm text-gray-700">Public volunteers</p>
-                          ) : (
-                          <label className="min-w-0 flex-1 text-sm font-semibold text-gray-700">
-                            Assigned member
-                            <select value={responsibility.preferredAssigneeUserId} onChange={(event) =>
-                              updateInlineResponsibility(responsibility.key, "preferredAssigneeUserId", event.target.value)
-                            } disabled={!form.startTime || !schedulingEndTime}
-                              className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 font-normal">
-                              <option value="">Leave blank</option>
-                              {availableMinistryMembers.map((member) => (
-                                <option key={member.userId} value={member.userId}>{member.firstName} {member.lastName}</option>
-                              ))}
-                            </select>
-                          </label>
-                          )}
-                        </>
-                      )}
-                      <button type="button" onClick={() => removeInlineResponsibility(responsibility.key)}
-                        aria-label={`Remove ${responsibility.name || "position"}`}
-                        className="rounded-lg border border-red-200 bg-white px-3 py-3 text-sm font-semibold text-red-700">
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                  {form.inlineResponsibilities.some(
-                    (item) => item.assignmentMode === "all_available_members",
-                    ) && memberPreview && selectedMinistryIds.length <= 1 && (
-                    <p className="rounded-lg bg-white px-3 py-2 text-sm text-gray-600">
-                      {memberPreview.expectedCount} expected · {memberPreview.unavailableCount} unavailable · {memberPreview.conflictCount} schedule conflict{memberPreview.conflictCount === 1 ? "" : "s"}
-                    </p>
-                  )}
-                </div>
-              </section>
-            )}
+              ))}
+              {ministryBlocks.map(block => (
+                <MinistryBlock key={block.ministryId} block={block} eventEditor
+                  library={{ ministries: eventMinistries, levels }}
+                  ministryName={id => eventMinistries.find(item => item.id === id)?.name}
+                  form={{ responsibilities: inlinePositions
+                    .filter(item => item.ministryId || item.assignmentMode === "standard")
+                    .map(item => ({ ...item, clientId: item.key, ministryId: item.ministryId || data.ministry.id })) }}
+                  publicOnly={form.participationType === "volunteers"} allowPublic={canAddPublicPosition}
+                  privateEvent={form.visibility === "private"}
+                  updateBlock={updateBlock}
+                  addResponsibility={(id, guest) => addInlineResponsibility("standard", guest, id)}
+                  updateResponsibility={updateInlineResponsibility}
+                  removeResponsibility={removeInlineResponsibility}
+                  changeResponsibilityMinistry={(key, id) => updateInlineResponsibility(key, "ministryId", id)}
+                  renderExtra={item => <>
+                    <label className="text-sm sm:col-span-2">{item.isPublicAssignment ? "Public description" : "Instructions"}
+                      <input value={(item.isPublicAssignment ? item.description : item.instructions) || ""}
+                        onChange={e => updateInlineResponsibility(item.key, item.isPublicAssignment ? "description" : "instructions", e.target.value)}
+                        className="mt-1 h-11 w-full rounded-lg border border-gray-200 px-3" />
+                    </label>
+                    {!item.isPublicAssignment && item.assignmentMode === "standard" && (
+                      <label className="text-sm sm:col-span-2">Assigned member
+                        <select value={item.preferredAssigneeUserId || ""} onChange={e => updateInlineResponsibility(item.key, "preferredAssigneeUserId", e.target.value)}
+                          className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-white px-3">
+                          <option value="">Leave blank</option>
+                          {eligibleForPosition(item, block).map(member => (
+                            <option key={member.userId} value={member.userId}>{member.firstName} {member.lastName}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </>}
+                />
+              ))}
+            </section>
+          )}
 
           {isNewEvent && selectedTemplate?.responsibilities?.some((item) => item.assignmentMode === "standard") && (
             <label className="mt-5 flex items-center gap-2 text-sm font-semibold text-gray-700">
@@ -2005,7 +2015,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                         A selected member stays assigned across the series when available. Unavailable dates remain open for leader review.
                       </p>
                     )}
-                    {selectedTemplate.responsibilities.filter((item) => item.assignmentMode === "standard").map((responsibility) => (
+                    {selectedTemplate.responsibilities.filter((item) => item.assignmentMode === "standard" && !publicTemplateTask(item)).map((responsibility) => (
                       <div key={responsibility.id} className="rounded-xl border border-gray-100 p-4">
                         <p className="font-semibold text-gray-900">
                           {responsibility.name}

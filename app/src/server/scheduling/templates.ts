@@ -1,3 +1,4 @@
+import { volunteerOptions } from "./volunteer-options"
 import type { PoolClient } from "pg"
 import { createHash } from "node:crypto"
 import { getPool } from "../database"
@@ -29,6 +30,7 @@ type ResponsibilityInput = {
   responsibilityType?: string
   assignmentMode?: "standard" | "all_available_members"
   quantityNeeded?: number
+  volunteerOptions?: ReturnType<typeof volunteerOptions>
   approvalRequired?: boolean
   substitutionAllowed?: boolean
   isRequired?: boolean
@@ -82,7 +84,8 @@ const normalizeResponsibilities = (
             ? "Expected ministry attendance"
             : cleanText(responsibility.name, 250),
         description: cleanText(responsibility.description),
-        responsibilityType: RESPONSIBILITY_TYPES.has(
+        volunteerOptions: volunteerOptions(responsibility),
+        responsibilityType: responsibility.responsibilityType === "open" ? "task" : RESPONSIBILITY_TYPES.has(
           responsibility.responsibilityType,
         )
           ? responsibility.responsibilityType
@@ -344,7 +347,7 @@ const loadTemplates = async (client: PoolClient, ministryId: string) => {
           ministry_level.name AS required_level_name,
           ministry_level.rank_order AS required_level_rank,
           responsibility.required_qualification,
-          responsibility.relative_start_minutes,
+          responsibility.relative_start_minutes, responsibility.volunteer_options,
           responsibility.instructions,
           responsibility.sort_order
         FROM template_responsibilities responsibility
@@ -376,7 +379,7 @@ const loadTemplates = async (client: PoolClient, ministryId: string) => {
           ministry_level.name AS required_level_name,
           ministry_level.rank_order AS required_level_rank,
           responsibility.required_qualification,
-          responsibility.relative_start_minutes,
+          responsibility.relative_start_minutes, responsibility.volunteer_options,
           responsibility.instructions,
           responsibility.sort_order
         FROM template_responsibilities responsibility
@@ -467,7 +470,8 @@ const loadTemplates = async (client: PoolClient, ministryId: string) => {
         ministryId: responsibility.ministry_id,
         name: responsibility.name,
         description: responsibility.description || "",
-        responsibilityType: responsibility.responsibility_type,
+        ...responsibility.volunteer_options,
+        responsibilityType: responsibility.volunteer_options?.open ? "open" : responsibility.responsibility_type,
         assignmentMode: responsibility.assignment_mode || "standard",
         quantityNeeded: Number(responsibility.quantity_needed),
         approvalRequired: responsibility.approval_required,
@@ -589,9 +593,9 @@ const insertTemplateResponsibility = async (
           template_id, template_ministry_id, name, description,
           responsibility_type, quantity_needed, approval_required,
           substitution_allowed, assignment_mode, is_required, required_ministry_level_id,
-          required_group_id, relative_start_minutes, instructions, sort_order
+          required_group_id, relative_start_minutes, instructions, sort_order, volunteer_options
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
         RETURNING id
       `
       : `
@@ -599,9 +603,9 @@ const insertTemplateResponsibility = async (
           template_id, template_ministry_id, name, description,
           responsibility_type, quantity_needed, approval_required,
           substitution_allowed, assignment_mode, is_required, required_ministry_level_id,
-          relative_start_minutes, instructions, sort_order
+          relative_start_minutes, instructions, sort_order, volunteer_options
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
         RETURNING id
       `,
     supportsGroups
@@ -621,6 +625,7 @@ const insertTemplateResponsibility = async (
           responsibility.relativeStartMinutes || 0,
           responsibility.instructions || null,
           responsibility.sortOrder || 0,
+          JSON.stringify(responsibility.volunteerOptions || {}),
         ]
       : [
           templateId,
@@ -637,6 +642,7 @@ const insertTemplateResponsibility = async (
           responsibility.relativeStartMinutes || 0,
           responsibility.instructions || null,
           responsibility.sortOrder || 0,
+          JSON.stringify(responsibility.volunteerOptions || {}),
         ],
   )
   responsibility.id = result.rows[0].id
@@ -799,7 +805,7 @@ const syncTemplateStructure = async (
                  assignment_mode = $9, is_required = $10,
                  required_ministry_level_id = $11, required_group_id = $12,
                  relative_start_minutes = $13, instructions = $14,
-                 sort_order = $15, updated_at = now()
+                 sort_order = $15, volunteer_options = $16, updated_at = now()
              WHERE id = $1`
           : `UPDATE template_responsibilities
              SET template_ministry_id = $2, name = $3, description = $4,
@@ -808,7 +814,7 @@ const syncTemplateStructure = async (
                  assignment_mode = $9, is_required = $10,
                  required_ministry_level_id = $11,
                  relative_start_minutes = $12, instructions = $13,
-                 sort_order = $14, updated_at = now()
+                 sort_order = $14, volunteer_options = $15, updated_at = now()
              WHERE id = $1`,
         supportsGroups
           ? [
@@ -827,6 +833,7 @@ const syncTemplateStructure = async (
               responsibility.relativeStartMinutes || 0,
               responsibility.instructions || null,
               responsibility.sortOrder || 0,
+              JSON.stringify(responsibility.volunteerOptions || {}),
             ]
           : [
               responsibility.id,
@@ -843,6 +850,7 @@ const syncTemplateStructure = async (
               responsibility.relativeStartMinutes || 0,
               responsibility.instructions || null,
               responsibility.sortOrder || 0,
+              JSON.stringify(responsibility.volunteerOptions || {}),
             ],
       )
     }
@@ -912,7 +920,7 @@ const previewTemplatePropagation = async (
        responsibility.ministry_id,
        responsibility.name AS responsibility_name,
        responsibility.responsibility_type,
-       responsibility.assignment_mode,
+       responsibility.assignment_mode, responsibility.volunteer_options,
        responsibility.sort_order,
        assignment.id AS assignment_id,
        assignment.user_id,
@@ -965,7 +973,9 @@ const previewTemplatePropagation = async (
       proposedById.get(row.template_responsibility_id) ||
       proposedByKey.get(key)
     const nextAssignmentMode = matching?.assignmentMode || "standard"
-    if (matching && nextAssignmentMode === row.assignment_mode) {
+    const shiftRetained = row.volunteer_options?.index == null ||
+      row.volunteer_options.index < (matching?.responsibilityType === "time_slot" ? Number(matching.quantityNeeded) : 1)
+    if (matching && shiftRetained && nextAssignmentMode === row.assignment_mode) {
       continue
     }
     let removed = removedById.get(row.responsibility_id)
@@ -976,7 +986,7 @@ const previewTemplatePropagation = async (
         eventStartTime: row.event_start_time,
         responsibilityId: row.responsibility_id,
         responsibilityName: row.responsibility_name,
-        reason: matching ? "assignment_mode_changed" : "removed",
+        reason: matching && shiftRetained ? "assignment_mode_changed" : "removed",
         assignments: [],
       }
       removedById.set(row.responsibility_id, removed)

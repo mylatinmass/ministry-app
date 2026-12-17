@@ -1,3 +1,4 @@
+import VolunteerFields from "./VolunteerFields"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import useVolunteerToggles from "./useVolunteerToggles"
 import EventNotesField from "./EventNotesField"
@@ -295,6 +296,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           action: "set_member_signup",
           eventId: event.id,
           responsibilityId: slot.id,
+          ...slot.signupDetails,
           selected,
         }),
       })
@@ -548,7 +550,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       responsibilityId: responsibility.id,
       ministryId: responsibility.isPublicAssignment ? "public_volunteers" : responsibility.ministryId,
       name: responsibility.name,
-      responsibilityType: responsibility.responsibilityType,
+      ...responsibility.volunteerOptions,
+      responsibilityType: responsibility.volunteerOptions?.open ? "open" : responsibility.responsibilityType,
       assignmentMode: responsibility.assignmentMode || "standard",
       preferredAssigneeUserId: responsibility.preferredAssigneeUserId || "",
       quantityNeeded: responsibility.quantityNeeded,
@@ -1200,6 +1203,10 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     }
   }
   const renderSlotToggle = (slot) => {
+    if (slot.acceptsText || ["food", "time_slot"].includes(slot.responsibilityType)) {
+      const task = signupOptions.find(item => item.id === slot.id)
+      if (task) return <VolunteerTaskList roster={[task]} compact tasks={[task]} onToggle={updateTimeSlot} />
+    }
     const { selected, disabled } = optimistic({ ...slot, selected: slot.slotClaimed, disabled: slot.slotClaimed && !slot.canReleaseSlot })
     return (
       <button
@@ -1220,10 +1227,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
 
   const roster = activeResponsibilities.map((slot) => ({
     ...slot,
-    names: (slot.assignments || [])
-      .filter((item) => !["declined", "cancelled", "replaced"].includes(item.status))
-      .map((item) => [item.firstName, item.lastName].filter(Boolean).join(" ").trim())
-      .filter(Boolean),
+    entries: (slot.assignments || []).filter(item => !["declined", "cancelled", "replaced"].includes(item.status))
+      .map(item => ({ name: [item.firstName, item.lastName].filter(Boolean).join(" "), quantity: item.quantity, contribution: item.contribution })),
   }))
   const signupOptions = roster.filter((slot) => slot.isSignupPosition && !slot.summaryOnly)
     .sort((first, second) => Date.parse(first.dutyStartTime) - Date.parse(second.dutyStartTime))
@@ -2354,10 +2359,12 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                   >
                     <option value="position">Position</option>
                     <option value="task">Task</option>
+                    {editingPublicVolunteer && <option value="open">Open</option>}
                     <option value="food">Food or supply</option>
                     <option value="time_slot">Time slot</option>
                   </select>
                 </label>
+                {editingPublicVolunteer && <VolunteerFields item={responsibilityForm} change={updateResponsibilityField} />}
                 {!editingPublicVolunteer && (
                 <label className="text-sm font-semibold text-gray-700">
                   Assignment mode
@@ -2745,6 +2752,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                       )}
                                       <span className="font-semibold">
                                         {assignment.firstName} {assignment.lastName}
+                                        {assignment.quantity > 1 && ` × ${assignment.quantity}`}
+                                        {assignment.contribution && ` — ${assignment.contribution}`}
                                       </span>
                                       {isUnavailable && (
                                         <span className="text-xs font-semibold text-red-600">

@@ -14,6 +14,18 @@ export const isAttendanceCall = `
   )
 `
 
+// Both expected attendance and broad ministry calls respect the event audience.
+export const inEventAudience = (eventId: "$4" | "responsibility.event_id") => `
+  NOT EXISTS (
+    SELECT 1 FROM event_ministries em
+    JOIN event_ministry_groups scope ON scope.event_ministry_id = em.id
+    LEFT JOIN ministry_group_members gm ON gm.group_id = scope.group_id
+      AND gm.ministry_member_id = membership.id
+    WHERE em.event_id = ${eventId} AND em.ministry_id = membership.ministry_id
+    GROUP BY em.id HAVING count(gm.group_id) = 0
+  )
+`
+
 const eligibleAttendanceMembers = `
   SELECT event.id AS event_id, responsibility.id AS responsibility_id,
     member.id AS user_id, event.created_by,
@@ -26,7 +38,8 @@ const eligibleAttendanceMembers = `
         AND COALESCE(event.visibility, 'public') = 'public')
       OR (responsibility.assignment_mode = 'all_available_members'
         AND membership.ministry_id = COALESCE(responsibility.ministry_id, event.ministry_id)
-        AND COALESCE(event.visibility, 'public') <> 'private')
+        AND COALESCE(event.visibility, 'public') <> 'private'
+        AND ${inEventAudience("responsibility.event_id")})
     )
   JOIN ministries ministry ON ministry.id = membership.ministry_id AND ministry.status = 'active'
   JOIN ministry_accounts member ON member.id = membership.user_id

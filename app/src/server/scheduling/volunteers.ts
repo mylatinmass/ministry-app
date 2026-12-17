@@ -1,3 +1,6 @@
+import { acceptsText, checkShifts, signupDetails } from "./volunteer-options"
+import { dutyWindow } from "./duty-windows"
+import { getMinistryAccess } from "./authorization"
 import type { PoolClient } from "pg"
 import { getPool } from "../database"
 import { json } from "../request"
@@ -42,7 +45,7 @@ const loadPublicEvent = async (
         event.start_time,
         event.end_time,
         event.participation_type,
-        event.signup_open,
+        event.signup_open, event.contributions_enabled, event.ministry_id,
         COALESCE(coordinator.name, 'Volunteer Event') AS ministry_name
       FROM events event
       LEFT JOIN ministries coordinator ON coordinator.id = event.ministry_id
@@ -59,22 +62,22 @@ const loadPublicEvent = async (
   const event = eventResult.rows[0]
   if (!event) return null
 
+  const canManage = context && (await getMinistryAccess(client, context.user, event.ministry_id)).canManage
   const responsibilityResult = await client.query(
     `
       SELECT
         responsibility.id,
-        responsibility.name,
+        responsibility.name, responsibility.volunteer_options,
         responsibility.description,
         responsibility.responsibility_type,
         responsibility.quantity_needed,
         responsibility.unlimited_capacity,
         responsibility.approval_required,
         responsibility.relative_start_minutes,
-        CASE WHEN $3::uuid IS NOT NULL THEN
-          array_agg(COALESCE(NULLIF(trim(concat_ws(' ', member.first_name, member.last_name)), ''), assignment.volunteer_name)
-            ORDER BY member.last_name, member.first_name, assignment.volunteer_name)
-            FILTER (WHERE assignment.status = ANY($2))
-        END AS names,
+        jsonb_agg(jsonb_build_object(
+          'name', CASE WHEN $3::uuid IS NOT NULL THEN COALESCE(NULLIF(trim(concat_ws(' ', member.first_name, member.last_name)), ''), assignment.volunteer_name) END,
+          'quantity', assignment.quantity, 'contribution', assignment.contribution
+        ) ORDER BY assignment.created_at) FILTER (WHERE assignment.status = ANY($2)) AS entries,
         bool_or(assignment.user_id = $3 AND assignment.status = ANY($2)) AS selected,
         bool_or(assignment.user_id = $3 AND assignment.status = ANY($2) AND assignment.signup_source = 'member_signup') AS releasable,
         COALESCE(sum(
@@ -92,7 +95,7 @@ const loadPublicEvent = async (
         AND responsibility.is_public_assignment = true
       GROUP BY
         responsibility.id,
-        responsibility.name,
+        responsibility.name, responsibility.volunteer_options,
         responsibility.description,
         responsibility.responsibility_type,
         responsibility.quantity_needed,
@@ -100,7 +103,7 @@ const loadPublicEvent = async (
         responsibility.approval_required,
         responsibility.relative_start_minutes,
         responsibility.sort_order
-      ORDER BY responsibility.sort_order, lower(responsibility.name)
+      ORDER BY responsibility.sort_order, responsibility.relative_start_minutes, lower(responsibility.name)
     `,
     [event.id, ACTIVE_ASSIGNMENT_STATUSES, context?.user.id ?? null],
   )
@@ -121,10 +124,19 @@ const loadPublicEvent = async (
       .map((responsibility) => ({
         id: responsibility.id,
         ...(context ? {
-          names: (responsibility.names || []).filter(Boolean),
+          canManage,
           selected: Boolean(responsibility.selected),
           disabled: Boolean(responsibility.selected && !responsibility.releasable),
         } : {}),
+        acceptsText: acceptsText(event, responsibility),
+        unit: responsibility.volunteer_options?.unit,
+        dutyStartTime: new Date(dutyWindow(event, responsibility).start),
+        dutyEndTime: new Date(dutyWindow(event, responsibility).end),
+        entries: (responsibility.entries || []).flatMap((entry: any) => {
+          const contribution = acceptsText(event, responsibility) ? entry.contribution : null
+          if (!context && !contribution && !responsibility.volunteer_options?.unit) return []
+          return [{ ...(context ? { name: entry.name } : {}), contribution, quantity: entry.quantity }]
+        }),
         name: responsibility.name,
         description: responsibility.description || "",
         responsibilityType: responsibility.responsibility_type,
@@ -141,7 +153,7 @@ const loadPublicEvent = async (
       }))
       .filter(
         (responsibility) =>
-          Boolean(context) || responsibility.unlimitedCapacity ||
+          Boolean(context) || responsibility.entries.length || responsibility.unlimitedCapacity ||
           (responsibility.availableSlots ?? 0) > 0,
       ),
   }
@@ -197,7 +209,7 @@ const createVolunteerSignup = async (
 
   const eventResult = await client.query(
     `
-      SELECT id, title, participation_type
+      SELECT id, title, participation_type, contributions_enabled, start_time, end_time
       FROM events
       WHERE signup_code = $1
         AND signup_open = true
@@ -219,7 +231,7 @@ const createVolunteerSignup = async (
 
   const responsibilityResult = await client.query(
     `
-      SELECT id, name, quantity_needed, unlimited_capacity, approval_required
+      SELECT *
       FROM event_responsibilities
       WHERE id = ANY($1::UUID[])
         AND event_id = $2
@@ -243,7 +255,7 @@ const createVolunteerSignup = async (
         bool_or(
           ($3 <> '' AND lower(btrim(volunteer_email)) = $3)
           OR ($4 <> '' AND regexp_replace(volunteer_phone, '[^0-9]', '', 'g') = $4)
-        ) AS already_signed_up
+        ) FILTER (WHERE status = ANY($2::TEXT[])) AS already_signed_up
       FROM responsibility_assignments
       WHERE responsibility_id = ANY($1::UUID[])
       GROUP BY responsibility_id
@@ -253,12 +265,14 @@ const createVolunteerSignup = async (
   const coverageById = new Map(coverageResult.rows.map((row) => [row.responsibility_id, row]))
   const tasksById = new Map(responsibilityResult.rows.map((row) => [row.id, row]))
   const tasks = responsibilityIds.map((id) => tasksById.get(id)!)
-  for (const task of tasks) {
+  await checkShifts(client, event, tasks, null, email, phoneDigits)
+  const details = tasks.map(task => signupDetails(event, task, body.details?.[task.id]))
+  for (const [index, task] of tasks.entries()) {
     const coverage = coverageById.get(task.id)
     if (coverage?.already_signed_up) {
       throw Object.assign(new Error(`You are already signed up for ${task.name}`), { status: 409 })
     }
-    if (!task.unlimited_capacity && Number(coverage?.assigned_quantity || 0) >= Number(task.quantity_needed)) {
+    if (!task.unlimited_capacity && Number(coverage?.assigned_quantity || 0) + details[index].quantity > Number(task.quantity_needed)) {
       throw Object.assign(new Error(`${task.name} is full. Remove it from your selection and try again.`), { status: 409 })
     }
   }
@@ -272,7 +286,7 @@ const createVolunteerSignup = async (
           volunteer_email,
           volunteer_phone,
           quantity,
-          notes,
+          contribution, notes,
           status,
           signup_source,
           notify_email,
@@ -283,7 +297,7 @@ const createVolunteerSignup = async (
           volunteer_signup_terms_at
         )
         SELECT
-          task.event_id, task.id, $2, $3, $4, 1, $5,
+          task.event_id, task.id, $2, $3, $4, ($8::int[])[array_position($1::uuid[], task.id)], ($9::text[])[array_position($1::uuid[], task.id)], $5,
           CASE WHEN task.approval_required THEN 'pending' ELSE 'confirmed' END,
           'public_link', $6, $7,
           CASE WHEN NOT task.approval_required THEN now() ELSE NULL END,
@@ -301,6 +315,8 @@ const createVolunteerSignup = async (
         notes,
         emailConsent,
         smsConsent,
+        details.map(item => item.quantity),
+        details.map(item => item.contribution),
       ],
     )
   } catch (error: any) {
@@ -377,7 +393,7 @@ export const handleVolunteerSignup = async (request: Request) => {
         const event = await loadPublicEvent(client, normalizeCode(body.code), context)
         if (!event) throw Object.assign(new Error("Volunteer signup is unavailable"), { status: 404 })
         if (typeof body.selected !== "boolean") throw Object.assign(new Error("Choose a signup state"), { status: 400 })
-        const result = await setPublicMemberSignup(client, context, event.id, cleanText(body.responsibilityId, 100), body.selected)
+        const result = await setPublicMemberSignup(client, context, event.id, cleanText(body.responsibilityId, 100), body.selected, body)
         await client.query("COMMIT")
         return json(result)
       }

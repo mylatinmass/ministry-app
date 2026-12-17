@@ -1,3 +1,4 @@
+import { volunteerOptions, expandShifts, shiftEnd } from "./volunteer-options"
 import { saveEventNotes } from "./event-notes"
 import type { PoolClient } from "pg"
 import { getPool } from "../database"
@@ -90,7 +91,9 @@ const normalizeAssignments = (value: unknown) => {
     return {
       name,
       description,
-      quantityNeeded,
+      responsibility_type: ["time_slot", "food", "task"].includes(item.responsibilityType) ? item.responsibilityType : "position",
+      volunteer_options: volunteerOptions(item),
+      quantity_needed: quantityNeeded,
       approvalRequired: Boolean(item?.approvalRequired),
       sortOrder: index,
     }
@@ -149,7 +152,7 @@ const loadEvents = async (client: PoolClient, context: any) => {
         event.start_time,
         event.end_time,
         event.signup_code,
-        event.signup_open,
+        event.signup_open, event.contributions_enabled,
         event.status,
         event.created_by,
         count(DISTINCT responsibility.id)::INT AS assignment_count,
@@ -224,15 +227,15 @@ const createEvent = async (
         signup_code,
         signup_open,
         status,
-        created_by
+        created_by, contributions_enabled
       )
       VALUES (
         NULL, NULL, NULL, $1, $2, $3, $4, $5,
-        'volunteers', $6, true, 'published', $7
+        'volunteers', $6, true, 'published', $7, $8
       )
       RETURNING id
     `,
-    [title, description, location, start, end, code, context.user.id],
+    [title, description, location, start, shiftEnd(start, end, assignments), code, context.user.id, body.contributionsEnabled === true],
   )
   const eventId = eventResult.rows[0].id
   if (body.notes) await saveEventNotes(client, eventId, body.notes)
@@ -254,7 +257,7 @@ const createEvent = async (
     [eventId, generalVolunteer.limit, generalVolunteer.unlimited],
   )
 
-  for (const assignment of assignments) {
+  for (const assignment of expandShifts(assignments)) {
     await client.query(
       `
         INSERT INTO event_responsibilities (
@@ -270,17 +273,20 @@ const createEvent = async (
           sort_order,
           status,
           is_public_assignment,
-          unlimited_capacity
+          unlimited_capacity, volunteer_options
         )
-        VALUES ($1, NULL, $2, $3, 'position', $4, $5, true, 0, $6, 'open', true, false)
+        VALUES ($1, NULL, $2, $3, $7, $4, $5, true, $8, $6, 'open', true, false, $9)
       `,
       [
         eventId,
         assignment.name,
         assignment.description,
-        assignment.quantityNeeded,
+        assignment.quantity_needed,
         assignment.approvalRequired,
         assignment.sortOrder,
+        assignment.responsibility_type,
+        assignment.relative_start_minutes || 0,
+        JSON.stringify(assignment.volunteer_options),
       ],
     )
   }
@@ -331,6 +337,10 @@ const setSignupOpen = async (
     throw Object.assign(new Error("You cannot manage this volunteer event"), {
       status: 403,
     })
+  }
+  if (typeof body.contributionsEnabled === "boolean") {
+    await client.query("UPDATE events SET contributions_enabled = $2 WHERE id = $1", [event.id, body.contributionsEnabled])
+    return "Contribution settings saved"
   }
   const signupOpen = body.signupOpen === true
   await client.query(

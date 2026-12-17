@@ -33,7 +33,7 @@ const VolunteerSignupApp = ({ code }) => {
       const response = await fetch(getFunctionEndpoint("volunteer-signup"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json", ...signupHeaders() },
-        body: JSON.stringify({ code, responsibilityId: task.id, selected }),
+        body: JSON.stringify({ code, responsibilityId: task.id, ...task.signupDetails, selected }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.message || "Unable to update signup")
@@ -69,7 +69,7 @@ const VolunteerSignupApp = ({ code }) => {
         setEvent(result)
         setForm({
           ...initialForm,
-          responsibilityIds: result.responsibilities.length === 1 ? [result.responsibilities[0].id] : [],
+          responsibilityIds: result.responsibilities.length === 1 && result.responsibilities[0].availableSlots !== 0 ? [result.responsibilities[0].id] : [],
         })
         setStatus("ready")
       } catch (error) {
@@ -154,7 +154,8 @@ const VolunteerSignupApp = ({ code }) => {
                 <fieldset disabled={status === "submitting"}>
                   <legend className="century-font text-2xl text-gray-950">Choose your tasks</legend>
                   <p className="mt-1 text-sm text-gray-600">Select as many tasks as you’d like.</p>
-                  <VolunteerTaskList tasks={event.responsibilities.map((task) => ({ ...task, selected: form.responsibilityIds.includes(task.id) }))} onToggle={(task) => setForm((current) => ({ ...current, responsibilityIds: current.responsibilityIds.includes(task.id) ? current.responsibilityIds.filter((id) => id !== task.id) : [...current.responsibilityIds, task.id] }))} />
+                  <VolunteerTaskList details={form.details} onDetails={details => setForm(current => ({ ...current, details }))}
+                    tasks={event.responsibilities.map((task) => ({ ...task, disabled: task.availableSlots === 0, selected: form.responsibilityIds.includes(task.id) }))} onToggle={(task) => setForm((current) => ({ ...current, responsibilityIds: current.responsibilityIds.includes(task.id) ? current.responsibilityIds.filter((id) => id !== task.id) : [...current.responsibilityIds, task.id] }))} />
                 </fieldset>
                 <fieldset disabled={status === "submitting"} className="mt-6 space-y-4">
                   <label className="block text-sm font-semibold text-gray-700">Full name<input name="name" value={form.name} onChange={updateField} required autoComplete="name" maxLength={200} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>

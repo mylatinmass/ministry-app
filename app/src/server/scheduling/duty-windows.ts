@@ -10,7 +10,7 @@ export const dutyWindow = (event: any, responsibility: any) => {
   let offset = Number(responsibility.relative_start_minutes || 0)
   const isShift = responsibility.responsibility_type === "time_slot"
   // Older hourly shifts stored their time in the title only.
-  if (isShift && !offset) {
+  if (isShift && !offset && !responsibility.volunteer_options?.minutes) {
     const clock = responsibility.name?.match(/\b(1[0-2]|[1-9]):([0-5]\d)\s*([ap])\.?m\.?\s*$/i)
     if (clock) {
       const parts = easternClock.formatToParts(eventStart)
@@ -22,7 +22,10 @@ export const dutyWindow = (event: any, responsibility: any) => {
     }
   }
   const start = eventStart + offset * 60_000
-  return { start, end: isShift ? Math.min(eventEnd, start + 60 * 60_000) : eventEnd }
+  if (!isShift) return { start, end: eventEnd }
+  const minutes = responsibility.volunteer_options?.minutes
+  const end = minutes ? start + minutes * 60_000 : Math.min(eventEnd, start + 60 * 60_000)
+  return { start, end }
 }
 
 export const dutyWindowsOverlap = (left: {start: number; end: number}, right: {start: number; end: number}) =>
@@ -40,7 +43,7 @@ export const loadAssignedDuties = async (
     `SELECT assignment.user_id, event.id AS event_id, event.start_time, event.end_time,
             responsibility.id AS responsibility_id, responsibility.name,
             responsibility.responsibility_type, responsibility.relative_start_minutes,
-            responsibility.assignment_mode
+            responsibility.volunteer_options, responsibility.assignment_mode
      FROM responsibility_assignments assignment
      JOIN events event ON event.id = assignment.event_id
      JOIN event_responsibilities responsibility ON responsibility.id = assignment.responsibility_id

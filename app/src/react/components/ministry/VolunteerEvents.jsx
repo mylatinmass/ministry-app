@@ -1,3 +1,4 @@
+import VolunteerFields from "./VolunteerFields"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import EventNotesField from "./EventNotesField"
 import * as React from "react"
@@ -123,7 +124,7 @@ const VolunteerEvents = ({ creating = false, onBack }) => {
     }
   }
 
-  const toggleSignup = async (event) => {
+  const toggleSignup = async (event, contributionsEnabled) => {
     setError("")
     setMessage("")
     try {
@@ -135,7 +136,7 @@ const VolunteerEvents = ({ creating = false, onBack }) => {
           body: JSON.stringify({
             action: "set_signup_open",
             eventId: event.id,
-            signupOpen: !event.signup_open,
+            signupOpen: !event.signup_open, contributionsEnabled,
           }),
         },
       )
@@ -173,6 +174,7 @@ const VolunteerEvents = ({ creating = false, onBack }) => {
           <label className="text-sm font-semibold text-gray-700">Ends<input required type="datetime-local" value={form.endTime} onChange={(event) => setForm((current) => ({ ...current, endTime: event.target.value }))} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
           <label className="text-sm font-semibold text-gray-700">Location <span className="font-normal text-gray-400">(optional)</span><input maxLength={500} value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
           <EventNotesField value={form.notes} onChange={(notes) => setForm((current) => ({ ...current, notes }))} />
+          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={!!form.contributionsEnabled} onChange={e => setForm(current => ({ ...current, contributionsEnabled: e.target.checked }))} />Allow public contributions on every task</label>
           <label className="text-sm font-semibold text-gray-700">Public URL<input required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="parish-picnic-2026" value={form.signupCode} onChange={(event) => setForm((current) => ({ ...current, signupCode: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-") }))} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /><span className="mt-1 block font-normal text-gray-400">ministry.mylatinmass.com/volunteer/{form.signupCode || "your-link"}</span></label>
           <label className="text-sm font-semibold text-gray-700 sm:col-span-2">Description <span className="font-normal text-gray-400">(optional)</span><textarea rows={3} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} className="mt-2 w-full rounded-xl border border-gray-200 p-3 font-normal" /></label>
         </div>
@@ -194,6 +196,9 @@ const VolunteerEvents = ({ creating = false, onBack }) => {
           {form.assignments.map((assignment, index) => (
             <div key={index} className="grid gap-3 rounded-xl border border-gray-200 bg-white p-4 sm:grid-cols-[1fr_8rem_auto]">
               <label className="text-sm font-semibold text-gray-700">Assignment name<input required maxLength={250} placeholder="Setup tables" value={assignment.name} onChange={(event) => updateAssignment(index, "name", event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
+              <div><select className="h-11 w-full rounded-lg border border-gray-200 bg-white px-2" aria-label="Task type" value={assignment.responsibilityType || "position"} onChange={e => updateAssignment(index, "responsibilityType", e.target.value)}>
+                <option value="position">Position</option><option value="open">Open</option><option value="food">Food or supply</option><option value="time_slot">Time slot</option>
+              </select><VolunteerFields item={assignment} change={(key, value) => updateAssignment(index, key, value)} /></div>
               <label className="text-sm font-semibold text-gray-700">Openings<input required type="number" min="1" max="100" value={assignment.quantityNeeded} onChange={(event) => updateAssignment(index, "quantityNeeded", event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
               <button type="button" aria-label={`Remove assignment ${index + 1}`} onClick={() => setForm((current) => ({ ...current, assignments: current.assignments.filter((_, assignmentIndex) => assignmentIndex !== index) }))} className="self-end rounded-xl border border-gray-200 p-2.5 text-gray-500"><TrashIcon className="size-5" /></button>
               <label className="text-sm font-semibold text-gray-700 sm:col-span-2">What the volunteer will do <span className="font-normal text-gray-400">(optional)</span><input maxLength={1000} value={assignment.description} onChange={(event) => updateAssignment(index, "description", event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
@@ -228,6 +233,7 @@ const VolunteerEvents = ({ creating = false, onBack }) => {
                 <p className="mt-1 text-sm text-gray-500">{formatDate(event.start_time)} · {event.assignment_count} {event.assignment_count === 1 ? "assignment" : "assignments"} · {event.has_unlimited_capacity ? `${event.filled_count} signed up · Unlimited General Volunteer spots` : `${event.filled_count}/${event.opening_count} filled`}</p>
                 <p className="mt-1 text-xs text-[#896542]">/volunteer/{event.signup_code}</p>
               </div>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!event.contributions_enabled} onChange={e => toggleSignup(event, e.target.checked)} />Public contributions</label>
               <button type="button" onClick={() => copyLink(event.signup_code)} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-600"><ClipboardDocumentIcon className="size-4" />Copy link</button>
               <button type="button" onClick={() => toggleSignup(event)} className={`rounded-lg px-3 py-2 text-sm font-semibold ${event.signup_open ? "border border-red-200 text-red-700" : "bg-[#896542] text-white"}`}>{event.signup_open ? "Close signup" : "Open signup"}</button>
             </article>

@@ -1,11 +1,18 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
-import ts from "typescript"
 
 const source = await readFile(new URL("../src/server/scheduling/member-volunteering.ts", import.meta.url), "utf8")
-const compiled = ts.transpileModule(source.replace('import { writeSchedulingAudit } from "./authorization"', 'const writeSchedulingAudit = async () => {}'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText
-const { setPublicMemberSignup } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`)
+const { build } = await import("esbuild")
+const bundle = await build({
+  stdin: { contents: source, loader: "ts", resolveDir: "src/server/scheduling" },
+  plugins: [{ name: "test-auth", setup(api) {
+    api.onResolve({ filter: /authorization$/ }, () => ({ path: "auth", namespace: "mock" }))
+    api.onLoad({ filter: /.*/, namespace: "mock" }, () => ({ contents: "export const writeSchedulingAudit = async () => {}; export const requireMinistryAccess = async () => {throw Error('forbidden')}" }))
+  } }],
+  bundle: true, write: false, format: "esm",
+})
+const { setPublicMemberSignup } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString("base64")}`)
 
 function database({ full = false, existing = null, approval = false, closed = false } = {}) {
   const calls = []
@@ -25,7 +32,7 @@ test("members and admins register the active profile without supplying contact d
     const db = database()
     await setPublicMemberSignup(db, { ...member, user: { ...member.user, global_role } }, "event", "task", true)
     const insert = db.calls.find((call) => call.sql.startsWith("INSERT"))
-    assert.deepEqual(insert.values, ["event", "task", "child-profile", "confirmed"])
+    assert.deepEqual(insert.values, ["event", "task", "child-profile", "confirmed", 1, null])
     assert.match(db.calls[0].sql, /FOR UPDATE/)
   }
 })

@@ -1,3 +1,4 @@
+import VolunteerFields from "./VolunteerFields"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import {
@@ -767,332 +768,10 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
                   block.ministryId === editingMinistryId,
               )
               .map((block) => {
-              const responsibilities = form.responsibilities.filter(
-                (responsibility) =>
-                  responsibility.ministryId === block.ministryId,
-              )
-              return (
-                <section
-                  key={block.ministryId}
-                  className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-[#896542]">
-                        Ministry block
-                      </p>
-                      <h3 className="mt-1 century-font text-2xl text-gray-900">
-                        {ministryName(block.ministryId)}
-                      </h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => addResponsibility(block.ministryId)}
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34]"
-                    >
-                      <PlusIcon className="size-4" />
-                      Add position or responsibility
-                    </button>
-                  </div>
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
-                      <input
-                        type="checkbox"
-                        checked={block.isRequired}
-                        onChange={(event) =>
-                          updateBlock(
-                            block.ministryId,
-                            "isRequired",
-                            event.target.checked,
-                          )
-                        }
-                        className="size-4 accent-[#896542]"
-                      />
-                      Required ministry
-                    </label>
-                    <input
-                      value={block.instructions}
-                      onChange={(event) =>
-                        updateBlock(
-                          block.ministryId,
-                          "instructions",
-                          event.target.value,
-                        )
-                      }
-                      placeholder="Ministry-wide instructions"
-                      className="h-10 rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-[#896542]"
-                    />
-                  </div>
-                  {(library.ministries.find((ministry) => ministry.id === block.ministryId)?.groups || []).length > 0 && (
-                    <fieldset className="mt-4 rounded-xl border border-gray-100 p-3">
-                      <legend className="px-1 text-sm font-semibold text-gray-700">Event audience</legend>
-                      <p className="mb-2 text-xs text-gray-500">Leave every group unchecked to include the whole ministry.</p>
-                      <div className="flex flex-wrap gap-4">
-                        {library.ministries.find((ministry) => ministry.id === block.ministryId).groups.map((group) => (
-                          <label key={group.id} className="flex items-center gap-2 text-sm text-gray-700">
-                            <input type="checkbox" checked={(block.groupIds || []).includes(group.id)} onChange={(event) => updateBlock(block.ministryId, "groupIds", event.target.checked ? [...(block.groupIds || []), group.id] : (block.groupIds || []).filter((id) => id !== group.id))} />
-                            {group.name}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  )}
-
-                  <div className="mt-5 space-y-4">
-                    {responsibilities.length ? (
-                      responsibilities.map((responsibility) => (
-                        <div
-                          key={responsibility.clientId}
-                          className="rounded-xl border border-gray-100 p-4"
-                        >
-                          <div className="grid gap-3 sm:grid-cols-[1.2fr_0.9fr_0.8fr_0.4fr_auto]">
-                            <input
-                              value={responsibility.name}
-                              onChange={(event) =>
-                                updateResponsibility(
-                                  responsibility.clientId,
-                                  "name",
-                                  event.target.value,
-                                )
-                              }
-                              required
-                              disabled={responsibility.assignmentMode === "all_available_members"}
-                              placeholder="Responsibility name"
-                              className="h-10 rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-[#896542]"
-                            />
-                            <select
-                              value={responsibility.responsibilityType}
-                              onChange={(event) =>
-                                updateResponsibility(
-                                  responsibility.clientId,
-                                  "responsibilityType",
-                                  event.target.value,
-                                )
-                              }
-                              className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
-                            >
-                              <option value="position">Position</option>
-                              <option value="task">Task</option>
-                              <option value="food">Food or supply</option>
-                              <option value="time_slot">Time slot</option>
-                            </select>
-                            <select
-                              value={responsibility.assignmentMode || "standard"}
-                              onChange={(event) =>
-                                updateResponsibility(
-                                  responsibility.clientId,
-                                  "assignmentMode",
-                                  event.target.value,
-                                )
-                              }
-                              aria-label={`Assignment mode for ${responsibility.name || "responsibility"}`}
-                              className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
-                            >
-                              <option value="standard">Specific position</option>
-                              <option value="all_available_members">Expected ministry attendance</option>
-                            </select>
-                            <input
-                              type="number"
-                              min="1"
-                              value={responsibility.quantityNeeded}
-                              onChange={(event) =>
-                                updateResponsibility(
-                                  responsibility.clientId,
-                                  "quantityNeeded",
-                                  Number(event.target.value),
-                                )
-                              }
-                              aria-label="Quantity needed"
-                              disabled={responsibility.assignmentMode === "all_available_members"}
-                              className="h-10 rounded-lg border border-gray-200 px-3 text-sm"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                removeResponsibility(
-                                  responsibility.clientId,
-                                )
-                              }
-                              aria-label={`Remove ${responsibility.name || "responsibility"}`}
-                              className="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-700"
-                            >
-                              <TrashIcon className="size-5" />
-                            </button>
-                          </div>
-                          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                            <select
-                              value={responsibility.ministryId}
-                              disabled={Boolean(editingMinistryId)}
-                              onChange={(event) =>
-                                changeResponsibilityMinistry(
-                                  responsibility.clientId,
-                                  event.target.value,
-                                )
-                              }
-                              required
-                              aria-label={`Ministry for ${
-                                responsibility.name || "responsibility"
-                              }`}
-                              className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
-                            >
-                              <option value="">Choose ministry</option>
-                              {library.ministries.map((ministry) => (
-                                <option key={ministry.id} value={ministry.id}>
-                                  {ministry.name}
-                                </option>
-                              ))}
-                            </select>
-                            {(library.ministries.find((ministry) => ministry.id === responsibility.ministryId)?.groups || []).length > 0 && (
-                              <select
-                                value={responsibility.requiredGroupId || ""}
-                                onChange={(event) =>
-                                  updateResponsibility(
-                                    responsibility.clientId,
-                                    "requiredGroupId",
-                                    event.target.value,
-                                  )
-                                }
-                                aria-label={`Required group for ${
-                                  responsibility.name || "responsibility"
-                                }`}
-                                className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
-                              >
-                                <option value="">No group required</option>
-                                {library.ministries.find((ministry) => ministry.id === responsibility.ministryId).groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-                              </select>
-                            )}
-                            <div
-                              data-level-error={
-                                levelErrors[responsibility.clientId]
-                                  ? "true"
-                                  : undefined
-                              }
-                            >
-                              <select
-                                value={responsibility.requiredLevelId || ""}
-                                onChange={(event) =>
-                                  updateResponsibility(
-                                    responsibility.clientId,
-                                    "requiredLevelId",
-                                    event.target.value,
-                                  )
-                                }
-                                aria-label={`Required level for ${
-                                  responsibility.name || "responsibility"
-                                }`}
-                                aria-invalid={Boolean(
-                                  levelErrors[responsibility.clientId],
-                                )}
-                                className={`h-10 w-full rounded-lg border bg-white px-3 text-sm outline-none ${
-                                  levelErrors[responsibility.clientId]
-                                    ? "border-red-500 bg-red-50 ring-2 ring-red-200"
-                                    : "border-gray-200 focus:border-[#896542]"
-                                }`}
-                              >
-                                <option value="">No level required</option>
-                                {library.levels
-                                  .filter(
-                                    (level) =>
-                                      level.ministryId ===
-                                      responsibility.ministryId,
-                                  )
-                                  .map((level) => (
-                                    <option key={level.id} value={level.id}>
-                                      Level {level.rankOrder} · {level.name}
-                                    </option>
-                                  ))}
-                              </select>
-                              {levelErrors[responsibility.clientId] && (
-                                <p className="mt-1 text-xs font-medium text-red-700">
-                                  {levelErrors[responsibility.clientId]}
-                                </p>
-                              )}
-                            </div>
-                            <select
-                              value={responsibility.relativeStartMinutes}
-                              onChange={(event) =>
-                                updateResponsibility(
-                                  responsibility.clientId,
-                                  "relativeStartMinutes",
-                                  Number(event.target.value),
-                                )
-                              }
-                              aria-label="Responsibility time offset"
-                              className="h-10 rounded-lg border border-gray-200 px-3 text-sm"
-                            >
-                              <option value="0">At event start</option>
-                              <option value="-15">-15m</option>
-                              <option value="-30">-30m</option>
-                              <option value="-45">-45m</option>
-                              <option value="-60">-1h</option>
-                              <option value="-120">-2h</option>
-                            </select>
-                            <span className="text-xs text-gray-500 sm:col-span-2">
-                              Time offset from the event start. Negative values mean the responsibility begins earlier.
-                            </span>
-                            <label className="flex items-center gap-2 text-sm text-gray-600">
-                              <input
-                                type="checkbox"
-                                checked={responsibility.isRequired}
-                                disabled={responsibility.assignmentMode === "all_available_members"}
-                                onChange={(event) =>
-                                  updateResponsibility(
-                                    responsibility.clientId,
-                                    "isRequired",
-                                    event.target.checked,
-                                  )
-                                }
-                                className="size-4 accent-[#896542]"
-                              />
-                              Required responsibility
-                            </label>
-                            <label className="flex items-center gap-3 text-sm font-semibold text-gray-600 sm:col-span-2">
-                              <button
-                                type="button"
-                                role="switch"
-                                aria-checked={responsibility.substitutionAllowed !== false}
-                                aria-label={`Substitutions for ${responsibility.name || "responsibility"}`}
-                                disabled={responsibility.assignmentMode === "all_available_members"}
-                                onClick={() =>
-                                  updateResponsibility(
-                                    responsibility.clientId,
-                                    "substitutionAllowed",
-                                    responsibility.substitutionAllowed === false,
-                                  )
-                                }
-                                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-                                  responsibility.substitutionAllowed !== false
-                                    ? "bg-orange-500"
-                                    : "bg-gray-300"
-                                }`}
-                              >
-                                <span
-                                  className={`absolute left-0 top-0.5 size-5 rounded-full bg-white shadow transition-transform ${
-                                    responsibility.substitutionAllowed !== false
-                                      ? "translate-x-5"
-                                      : "translate-x-0.5"
-                                  }`}
-                                />
-                              </button>
-                              SUB
-                            </label>
-                          </div>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="rounded-xl border border-dashed border-gray-200 p-5 text-center">
-                        <p className="text-sm font-semibold text-gray-700">
-                          Flexible ministry staffing
-                        </p>
-                        <p className="mt-1 text-sm text-gray-500">
-                          No positions are required. This ministry can organize
-                          as many participants as needed for each event.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              )
+                return <MinistryBlock key={block.ministryId} {...{
+                  block, form, library, ministryName, editingMinistryId, levelErrors, updateBlock,
+                  addResponsibility, updateResponsibility, removeResponsibility, changeResponsibilityMinistry,
+                }} />
             })}
 
             <button
@@ -1150,3 +829,359 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
 }
 
 export default MinistryTemplates
+
+
+export function MinistryBlock({
+  block, form, library, ministryName, editingMinistryId, levelErrors = {}, updateBlock,
+  addResponsibility, updateResponsibility, removeResponsibility, changeResponsibilityMinistry,
+  eventEditor = false, publicOnly = false, allowPublic = false, privateEvent = false, renderExtra,
+}) {
+  const responsibilities = form.responsibilities.filter(
+    (responsibility) =>
+      responsibility.ministryId === block.ministryId,
+  )
+  return (
+    <section
+      key={block.ministryId}
+      className="mt-4 min-w-0 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm sm:p-6"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#896542]">
+            Ministry block
+          </p>
+          <h3 className="mt-1 century-font text-2xl text-gray-900">
+            {ministryName(block.ministryId)}
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={() => addResponsibility(block.ministryId, publicOnly)}
+          className="inline-flex items-center gap-2 rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34]"
+        >
+          <PlusIcon className="size-4" />
+          {publicOnly ? "Add volunteer position" : "Add position or responsibility"}
+        </button>
+        {allowPublic && !publicOnly && (
+          <button type="button" onClick={() => addResponsibility(block.ministryId, true)}
+            className="rounded-lg border border-[#896542] px-3 py-2 text-sm font-semibold text-[#6f4f34]">
+            Add volunteer position
+          </button>
+        )}
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+          <input
+            type="checkbox"
+            checked={block.isRequired}
+            onChange={(event) =>
+              updateBlock(
+                block.ministryId,
+                "isRequired",
+                event.target.checked,
+              )
+            }
+            className="size-4 accent-[#896542]"
+          />
+          Required ministry
+        </label>
+        <input
+          value={block.instructions}
+          onChange={(event) =>
+            updateBlock(
+              block.ministryId,
+              "instructions",
+              event.target.value,
+            )
+          }
+          placeholder="Ministry-wide instructions"
+          className="h-10 rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-[#896542]"
+        />
+      </div>
+      {(library.ministries.find((ministry) => ministry.id === block.ministryId)?.groups || []).length > 0 && (
+        <fieldset className="mt-4 rounded-xl border border-gray-100 p-3">
+          <legend className="px-1 text-sm font-semibold text-gray-700">Event audience</legend>
+          <p className="mb-2 text-xs text-gray-500">Leave every group unchecked to include the whole ministry.</p>
+          <div className="flex flex-wrap gap-4">
+            {library.ministries.find((ministry) => ministry.id === block.ministryId).groups.map((group) => (
+              <label key={group.id} className="flex items-center gap-2 text-sm text-gray-700">
+                <input type="checkbox" checked={(block.groupIds || []).includes(group.id)} onChange={(event) => updateBlock(block.ministryId, "groupIds", event.target.checked ? [...(block.groupIds || []), group.id] : (block.groupIds || []).filter((id) => id !== group.id))} />
+                {group.name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
+      <div className="mt-5 space-y-4">
+        {responsibilities.length ? (
+          responsibilities.map((responsibility) => (
+            <div
+              key={responsibility.clientId}
+              className="rounded-xl border border-gray-100 p-4"
+            >
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_0.9fr_0.8fr_0.4fr_auto] [&>*]:min-w-0">
+                <input
+                  value={responsibility.name}
+                  onChange={(event) =>
+                    updateResponsibility(
+                      responsibility.clientId,
+                      "name",
+                      event.target.value,
+                    )
+                  }
+                  required
+                  disabled={responsibility.assignmentMode === "all_available_members"}
+                  placeholder="Responsibility name"
+                  className="h-10 rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-[#896542]"
+                />
+                <select
+                  aria-label="Responsibility type"
+                  disabled={responsibility.assignmentMode === "all_available_members"}
+                  value={responsibility.responsibilityType}
+                  onChange={(event) =>
+                    updateResponsibility(
+                      responsibility.clientId,
+                      "responsibilityType",
+                      event.target.value,
+                    )
+                  }
+                  className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
+                >
+                  <option value="position">Position</option>
+                  <option value="task">Task</option>
+                  <option value="open">Open</option>
+                  <option value="food">Food or supply</option>
+                  <option value="time_slot">Time slot</option>
+                </select>
+                <select
+                  disabled={responsibility.isPublicAssignment || privateEvent}
+                  value={responsibility.assignmentMode || "standard"}
+                  onChange={(event) =>
+                    updateResponsibility(
+                      responsibility.clientId,
+                      "assignmentMode",
+                      event.target.value,
+                    )
+                  }
+                  aria-label={`Assignment mode for ${responsibility.name || "responsibility"}`}
+                  className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
+                >
+                  <option value="standard">{responsibility.isPublicAssignment ? "Public volunteer" : "Specific position"}</option>
+                  <option value="all_available_members">Expected ministry attendance</option>
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  value={responsibility.quantityNeeded}
+                  onChange={(event) =>
+                    updateResponsibility(
+                      responsibility.clientId,
+                      "quantityNeeded",
+                      Number(event.target.value),
+                    )
+                  }
+                  placeholder="Quantity"
+                  aria-label="Quantity needed" max={eventEditor ? 100 : undefined} required
+                  disabled={responsibility.assignmentMode === "all_available_members"}
+                  className="h-10 rounded-lg border border-gray-200 px-3 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    removeResponsibility(
+                      responsibility.clientId,
+                    )
+                  }
+                  aria-label={`Remove ${responsibility.name || "responsibility"}`}
+                  className="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-700"
+                >
+                  <TrashIcon className="size-5" />
+                </button>
+              </div>
+              {responsibility.responsibilityType === "food" && <p className="mt-2 text-sm text-gray-600">Total needed · {responsibility.quantityNeeded} units. Volunteers can bring part of the total.</p>}
+              <VolunteerFields item={responsibility} change={(key, value) => updateResponsibility(responsibility.clientId, key, value)} />
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <select
+                  value={responsibility.ministryId}
+                  disabled={Boolean(editingMinistryId)}
+                  onChange={(event) =>
+                    changeResponsibilityMinistry(
+                      responsibility.clientId,
+                      event.target.value,
+                    )
+                  }
+                  required
+                  aria-label={`Ministry for ${
+                    responsibility.name || "responsibility"
+                  }`}
+                  className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
+                >
+                  <option disabled={eventEditor} value="">Choose ministry</option>
+                  {library.ministries.map((ministry) => (
+                    <option key={ministry.id} value={ministry.id}>
+                      {ministry.name}
+                    </option>
+                  ))}
+                </select>
+                {!responsibility.isPublicAssignment && <>
+  {(library.ministries.find((ministry) => ministry.id === responsibility.ministryId)?.groups || []).length > 0 && (
+                  <select
+                    value={responsibility.requiredGroupId || ""}
+                    onChange={(event) =>
+                      updateResponsibility(
+                        responsibility.clientId,
+                        "requiredGroupId",
+                        event.target.value,
+                      )
+                    }
+                    aria-label={`Required group for ${
+                      responsibility.name || "responsibility"
+                    }`}
+                    className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
+                  >
+                    <option value="">No group required</option>
+                    {library.ministries.find((ministry) => ministry.id === responsibility.ministryId).groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+                  </select>
+                )}
+                <div
+                  data-level-error={
+                    levelErrors[responsibility.clientId]
+                      ? "true"
+                      : undefined
+                  }
+                >
+                  <select
+                    value={responsibility.requiredLevelId || ""}
+                    onChange={(event) =>
+                      updateResponsibility(
+                        responsibility.clientId,
+                        "requiredLevelId",
+                        event.target.value,
+                      )
+                    }
+                    aria-label={`Required level for ${
+                      responsibility.name || "responsibility"
+                    }`}
+                    aria-invalid={Boolean(
+                      levelErrors[responsibility.clientId],
+                    )}
+                    className={`h-10 w-full rounded-lg border bg-white px-3 text-sm outline-none ${
+                      levelErrors[responsibility.clientId]
+                        ? "border-red-500 bg-red-50 ring-2 ring-red-200"
+                        : "border-gray-200 focus:border-[#896542]"
+                    }`}
+                  >
+                    <option value="">No level required</option>
+                    {library.levels
+                      .filter(
+                        (level) =>
+                          level.ministryId ===
+                          responsibility.ministryId,
+                      )
+                      .map((level) => (
+                        <option key={level.id} value={level.id}>
+                          Level {level.rankOrder} · {level.name}
+                        </option>
+                      ))}
+                  </select>
+                  {levelErrors[responsibility.clientId] && (
+                    <p className="mt-1 text-xs font-medium text-red-700">
+                      {levelErrors[responsibility.clientId]}
+                    </p>
+                  )}
+                </div>
+                </>}
+                <select
+                  value={responsibility.relativeStartMinutes}
+                  onChange={(event) =>
+                    updateResponsibility(
+                      responsibility.clientId,
+                      "relativeStartMinutes",
+                      Number(event.target.value),
+                    )
+                  }
+                  aria-label="Responsibility time offset"
+                  className="h-10 rounded-lg border border-gray-200 px-3 text-sm"
+                >
+                  <option value="0">At event start</option>
+                  <option value="-15">-15m</option>
+                  <option value="-30">-30m</option>
+                  <option value="-45">-45m</option>
+                  <option value="-60">-1h</option>
+                  <option value="-120">-2h</option>
+                </select>
+                <span className="text-xs text-gray-500 sm:col-span-2">
+                  Time offset from the event start. Negative values mean the responsibility begins earlier.
+                </span>
+                {responsibility.isPublicAssignment ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={!!responsibility.approvalRequired}
+                      onChange={e => updateResponsibility(responsibility.clientId, "approvalRequired", e.target.checked)} />
+                    Require signup approval
+                  </label>
+                ) : <><label className="flex items-center gap-2 text-sm text-gray-600">
+                  <input
+                    type="checkbox"
+                    checked={responsibility.isRequired}
+                    disabled={responsibility.assignmentMode === "all_available_members"}
+                    onChange={(event) =>
+                      updateResponsibility(
+                        responsibility.clientId,
+                        "isRequired",
+                        event.target.checked,
+                      )
+                    }
+                    className="size-4 accent-[#896542]"
+                  />
+                  Required responsibility
+                </label>
+                <label className="flex items-center gap-3 text-sm font-semibold text-gray-600 sm:col-span-2">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={responsibility.substitutionAllowed !== false}
+                    aria-label={`Substitutions for ${responsibility.name || "responsibility"}`}
+                    disabled={responsibility.assignmentMode === "all_available_members"}
+                    onClick={() =>
+                      updateResponsibility(
+                        responsibility.clientId,
+                        "substitutionAllowed",
+                        responsibility.substitutionAllowed === false,
+                      )
+                    }
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                      responsibility.substitutionAllowed !== false
+                        ? "bg-orange-500"
+                        : "bg-gray-300"
+                    }`}
+                  >
+                    <span
+                      className={`absolute left-0 top-0.5 size-5 rounded-full bg-white shadow transition-transform ${
+                        responsibility.substitutionAllowed !== false
+                          ? "translate-x-5"
+                          : "translate-x-0.5"
+                      }`}
+                    />
+                  </button>
+                  SUB
+                </label></>}
+                {renderExtra?.(responsibility)}
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="rounded-xl border border-dashed border-gray-200 p-5 text-center">
+            <p className="text-sm font-semibold text-gray-700">
+              Flexible ministry staffing
+            </p>
+            <p className="mt-1 text-sm text-gray-500">
+              No positions are required. This ministry can organize
+              as many participants as needed for each event.
+            </p>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}

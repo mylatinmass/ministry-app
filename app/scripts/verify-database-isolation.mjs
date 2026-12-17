@@ -14,6 +14,10 @@ const client = new Client({
 
 await client.connect()
 try {
+  // Migrations can run as the table owner. Check access with the app's privileges.
+  await client.query("SET ROLE ministry_app")
+  const role = await client.query("SELECT current_user AS name")
+  if (role.rows[0]?.name !== "ministry_app") throw new Error("Unexpected database role")
   const result = await client.query(
     `
       SELECT table_name
@@ -34,8 +38,19 @@ try {
       "Isolation verification failed: ministry_accounts is missing.",
     )
   }
+  await client.query("BEGIN")
+  try {
+    await client.query("SELECT * FROM event_recurring_series LIMIT 0 FOR UPDATE")
+    await client.query(`
+      INSERT INTO event_recurring_series (id, created_by, event_input, next_ordinal, extend_at)
+      SELECT gen_random_uuid(), id, '{}'::JSONB, 0, now() FROM ministry_accounts WHERE false
+    `)
+    await client.query("UPDATE event_recurring_series SET stopped_at = now() WHERE false")
+  } finally {
+    await client.query("ROLLBACK")
+  }
   console.log(
-    "Verified: the Ministry role can access ministry_accounts and cannot see the parish users table.",
+    "Verified: ministry_app can access recurring series and ministry_accounts and cannot see the parish users table.",
   )
 } finally {
   await client.end()

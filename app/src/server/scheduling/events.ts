@@ -7,9 +7,11 @@ import {
   sendAssignmentNotifications,
   sendEventScheduleNotifications,
   queueAttendanceCall,
+  queueManualRsvpReminder,
   sendSubstitutionAcceptedNotifications,
   sendSubstitutionRequestNotifications,
 } from "../notifications/assignment-notifications"
+import { RSVP_REMINDER_DAY } from "../notifications/rsvp-deadlines"
 import {
   getIdentityContext,
   getMinistryAccess,
@@ -2678,6 +2680,12 @@ const loadEventDetails = async (
   const canManageEvent = isPublicEvent
     ? ["owner", "super_admin"].includes(context.user.global_role)
     : coordinatorAccess.canManage
+  const canForceRsvpReminder = canManageEvent && event.status === "published" &&
+    new Date(event.start_time).getTime() > Date.now()
+  const rsvpReminderQueuedToday = canForceRsvpReminder && Boolean((await client.query(
+    `SELECT 1 FROM event_rsvp_reminder_runs WHERE event_id = $1 AND reminder_date = ${RSVP_REMINDER_DAY}`,
+    [event.id],
+  )).rowCount)
   const canManageAllResponsibilities = ["owner", "super_admin"].includes(
     context.user.global_role,
   )
@@ -3471,6 +3479,8 @@ const loadEventDetails = async (
       automaticMembership: Boolean(group.automatic_membership),
     })),
     canManageEvent: publicView ? false : canManageEvent,
+    canForceRsvpReminder,
+    rsvpReminderQueuedToday,
     canSeeProtectedDetails: privacyAccess.canSeeProtectedDetails,
     isPublicView: publicView,
     assignmentVisibilityRestricted:
@@ -6110,6 +6120,31 @@ export const updateEvent = async (
     await requireMinistryAccess(client, context.user, event.ministry_id, true)
   }
 
+  if (body.action === "force_rsvp_reminder") {
+    await requireMinistryAccess(client, context.user, event.ministry_id, true)
+    if (event.status !== "published" || new Date(event.start_time).getTime() <= Date.now()) {
+      throw Object.assign(new Error("RSVP reminders are available for upcoming published events"), { status: 409 })
+    }
+    const { alreadyQueued, recipientCount } = await queueManualRsvpReminder(client, event.id)
+    if (alreadyQueued) {
+      return { message: "An RSVP reminder was already queued today", rsvpReminderQueuedToday: true }
+    }
+    if (recipientCount === 0) {
+      return { message: "No one is awaiting an RSVP reminder", rsvpReminderQueuedToday: false }
+    }
+    await writeSchedulingAudit(client, context, {
+      action: "event.rsvp_reminder_queued",
+      entityType: "event",
+      entityId: event.id,
+      ministryId: event.ministry_id,
+      metadata: { recipientCount },
+    })
+    return {
+      message: `RSVP reminder queued for ${recipientCount} ${recipientCount === 1 ? "recipient" : "recipients"}`,
+      rsvpReminderQueuedToday: true,
+    }
+  }
+
   if (body.action === "set_rsvp_deadline") {
     await requireMinistryAccess(client, context.user, event.ministry_id, true)
     if (["cancelled", "completed", "archived"].includes(event.status)) {
@@ -7586,6 +7621,7 @@ export const handleEvents = async (request: Request) => {
         }
         const result: any = await updateEvent(client, context, body)
         await client.query("COMMIT")
+        if (body.action === "force_rsvp_reminder") return json(result)
         const assignmentIds = [
           ...(result?.assignmentId && [result.assignmentId] || []),
           ...(Array.isArray(result?.assignmentIds) ? result.assignmentIds : []),

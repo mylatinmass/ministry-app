@@ -1,10 +1,17 @@
 import crypto from "node:crypto"
+import type { Pool, PoolClient } from "pg"
 import { getPool } from "../database"
 import { sendKlaviyoAlertDue } from "./klaviyo"
 import { sendTelegramMessage } from "./telegram"
 import { sendAccountPush, sendReliableEmail } from "./delivery"
 import { shortReminder } from "./reminder-cadence"
-import { loadPendingRsvpDeadlines, RSVP_DEADLINE_REMINDER } from "./rsvp-deadlines"
+import {
+  loadPendingManualRsvpReminders,
+  loadPendingRsvpDeadlines,
+  MANUAL_RSVP_KEY_PREFIX,
+  RSVP_DEADLINE_REMINDER,
+  RSVP_REMINDER_DAY,
+} from "./rsvp-deadlines"
 import { loadAttendanceCallRecipients, syncAttendanceCallRosters } from "../scheduling/attendance-calls"
 import {
   applyNotificationTestMetadata,
@@ -344,15 +351,16 @@ export const enqueueAlert = async ({
   immediate = false,
   acknowledgmentRequired = false,
   acknowledgmentDeadline = null,
-}: Record<string, any>) => {
+}: Record<string, any>, queryable: Pool | PoolClient = getPool()) => {
   const deliveryMetadata = await applyNotificationTestMetadata(
     metadata,
     recipientUserId,
+    queryable,
   )
   const digestAfter = immediate
     ? new Date()
     : new Date(Date.now() + digestDelayMinutes() * 60_000)
-  await getPool().query(
+  await queryable.query(
     `
       INSERT INTO ministry_alerts (
         subject_user_id, recipient_user_id, kind, title, message,
@@ -1721,7 +1729,11 @@ const rsvpReminderContent = (rows: any[]) => {
 
 export const queueRsvpDeadlineReminders = async () => {
   const result = await loadPendingRsvpDeadlines(getPool())
-  const groups = groupPendingRsvps(result.rows)
+  return enqueueRsvpReminders(getPool(), result.rows)
+}
+
+const enqueueRsvpReminders = async (queryable: Pool | PoolClient, pendingRows: any[]) => {
+  const groups = groupPendingRsvps(pendingRows)
   for (const [dedupeKey, rows] of groups) {
     const recipientUserId = rows[0].recipient_user_id
     await enqueueAlert({
@@ -1731,9 +1743,31 @@ export const queueRsvpDeadlineReminders = async () => {
       kind: RSVP_DEADLINE_REMINDER,
       dedupeKey,
       immediate: true,
-    })
+    }, queryable)
   }
   return groups.size
+}
+
+export const queueManualRsvpReminder = async (client: PoolClient, eventId: string) => {
+  const slot = await client.query(
+    `INSERT INTO event_rsvp_reminder_runs (event_id, reminder_date)
+     VALUES ($1, ${RSVP_REMINDER_DAY})
+     ON CONFLICT (event_id, reminder_date) DO NOTHING
+     RETURNING reminder_date::TEXT AS reminder_date`,
+    [eventId],
+  )
+  const day = slot.rows[0]?.reminder_date
+  if (!day) return { alreadyQueued: true, recipientCount: 0 }
+
+  const pending = await loadPendingManualRsvpReminders(client, { eventId, reminderDate: day })
+  const recipientCount = await enqueueRsvpReminders(client, pending.rows)
+  if (recipientCount === 0) {
+    await client.query(
+      `DELETE FROM event_rsvp_reminder_runs WHERE event_id = $1 AND reminder_date = $2`,
+      [eventId, day],
+    )
+  }
+  return { alreadyQueued: false, recipientCount }
 }
 
 const claimDueAlerts = async (attendanceRecipientUserId: string | null) => {
@@ -1749,8 +1783,8 @@ const claimDueAlerts = async (attendanceRecipientUserId: string | null) => {
         AND ($1::UUID IS NULL OR (recipient_user_id = $1 AND kind = 'attendance_call_published'))
     `, [attendanceRecipientUserId])
     const result = await client.query(`
-      WITH due AS (
-        SELECT id FROM ministry_alerts
+      WITH eligible AS (
+        SELECT id, recipient_user_id, digest_after, created_at FROM ministry_alerts
         WHERE ($1::UUID IS NULL OR (recipient_user_id = $1 AND kind = 'attendance_call_published'))
           AND ((
             delivery_status IN ('pending', 'retry')
@@ -1761,9 +1795,18 @@ const claimDueAlerts = async (attendanceRecipientUserId: string | null) => {
             delivery_status = 'failed'
             AND updated_at <= now() - INTERVAL '24 hours'
           ))
-        ORDER BY digest_after, created_at
+      ), recipients AS (
+        SELECT recipient_user_id FROM eligible
+        GROUP BY recipient_user_id
+        ORDER BY min(digest_after), min(created_at), recipient_user_id
+        LIMIT $2
+      ), due AS (
+        SELECT alert.id FROM ministry_alerts alert
+        JOIN eligible ON eligible.id = alert.id
+        JOIN recipients ON recipients.recipient_user_id = eligible.recipient_user_id
+        ORDER BY eligible.digest_after, eligible.created_at, eligible.id
         LIMIT 200
-        FOR UPDATE SKIP LOCKED
+        FOR UPDATE OF alert SKIP LOCKED
       )
       UPDATE ministry_alerts alert
       SET delivery_status = 'processing', claimed_at = now(),
@@ -1775,7 +1818,7 @@ const claimDueAlerts = async (attendanceRecipientUserId: string | null) => {
           updated_at = now()
       FROM due WHERE alert.id = due.id
       RETURNING alert.*
-    `, [attendanceRecipientUserId])
+    `, [attendanceRecipientUserId, recipientBatchLimit()])
     await client.query("COMMIT")
     return result.rows
   } catch (error) {
@@ -1921,21 +1964,6 @@ const buildDigestHtml = (alerts: any[], origin: string) => {
 
 export const processNotificationDigests = async (attendanceRecipientUserId: string | null = null) => {
   if (!deliveryAllowed()) return 0
-  const dueRecipients = await getPool().query(
-    `
-      SELECT count(DISTINCT recipient_user_id)::INT AS recipient_count
-      FROM ministry_alerts
-      WHERE delivery_status IN ('pending', 'retry')
-        AND digest_after <= now()
-        AND (next_attempt_at IS NULL OR next_attempt_at <= now())
-        AND ($1::UUID IS NULL OR (recipient_user_id = $1 AND kind = 'attendance_call_published'))
-    `,
-    [attendanceRecipientUserId],
-  )
-  assertRecipientBatchWithinLimit(
-    "Outbound Ministry notification batch",
-    Number(dueRecipients.rows[0]?.recipient_count || 0),
-  )
   const claimed = await claimDueAlerts(attendanceRecipientUserId)
   if (!claimed.length) return 0
   const ids = claimed.map((alert: any) => alert.id)
@@ -1992,12 +2020,20 @@ export const processNotificationDigests = async (attendanceRecipientUserId: stri
       }
     }
   }
-  const deadlineKeys = hydrated.rows
+  const rsvpKeys: string[] = hydrated.rows
     .filter((alert) => alert.kind === RSVP_DEADLINE_REMINDER)
     .map((alert) => alert.dedupe_key)
+  const deadlineKeys = rsvpKeys.filter((key) => !key.startsWith(MANUAL_RSVP_KEY_PREFIX))
+  const manualKeys = rsvpKeys.filter((key) => key.startsWith(MANUAL_RSVP_KEY_PREFIX))
   const pendingRsvps = deadlineKeys.length
     ? groupPendingRsvps((await loadPendingRsvpDeadlines(getPool(), deadlineKeys)).rows)
     : new Map<string, any[]>()
+  if (manualKeys.length) {
+    const pending = await loadPendingManualRsvpReminders(getPool(), { queuedKeys: manualKeys })
+    for (const [key, rows] of groupPendingRsvps(pending.rows)) {
+      pendingRsvps.set(key, rows)
+    }
+  }
   const byRecipient = new Map<string, any[]>()
   for (const alert of hydrated.rows) {
     if (alert.kind === RSVP_DEADLINE_REMINDER) {
@@ -2017,7 +2053,7 @@ export const processNotificationDigests = async (attendanceRecipientUserId: stri
     const key = isScheduledReminder
       ? `${alert.delivery_recipient_user_id}:${alert.id}`
       : alert.kind === RSVP_DEADLINE_REMINDER
-        ? `${alert.delivery_recipient_user_id}:rsvp:${alert.recipient_user_id}`
+        ? `${alert.delivery_recipient_user_id}:rsvp:${alert.recipient_user_id}${alert.dedupe_key.startsWith(MANUAL_RSVP_KEY_PREFIX) ? `:${alert.dedupe_key}` : ""}`
         : alert.delivery_recipient_user_id
     const rows = byRecipient.get(key) || []
     rows.push(alert)

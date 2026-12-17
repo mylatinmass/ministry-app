@@ -5,6 +5,7 @@ import VolunteerEventInfo from "./VolunteerEventInfo"
 import * as React from "react"
 import {
   ArrowLeftIcon,
+  BellAlertIcon,
   CalendarDaysIcon,
   CheckCircleIcon,
   ClockIcon,
@@ -117,6 +118,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const [eventNameDraft, setEventNameDraft] = React.useState(null)
   const [rsvpDeadlineDraft, setRsvpDeadlineDraft] = React.useState(null)
   const [isSavingRsvpDeadline, setIsSavingRsvpDeadline] = React.useState(false)
+  const [isQueueingRsvpReminder, setIsQueueingRsvpReminder] = React.useState(false)
   const [isDeletingEvent, setIsDeletingEvent] = React.useState(false)
   const savedAssignmentSelections = React.useRef({})
   const [isLoading, setIsLoading] = React.useState(false)
@@ -358,6 +360,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     !["cancelled", "completed", "archived"].includes(displayedEvent.status)
   const canEditEventName = canManageEvent && eventCanChange
   const canEditRsvpDeadline = canManageEvent && eventCanChange
+  const canForceRsvpReminder = Boolean(details?.canForceRsvpReminder)
+  const rsvpReminderQueuedToday = Boolean(details?.rsvpReminderQueuedToday)
   const rsvpDeadline = displayedEvent.confirmation_deadline_at
   const canDeleteEvent = canManageEvent && displayedEvent.status !== "archived"
   const canPublishDraft = canManageEvent && displayedEvent.status === "draft"
@@ -423,6 +427,33 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       setErrorMessage(error.message)
     } finally {
       setIsSavingRsvpDeadline(false)
+    }
+  }
+
+  const forceRsvpReminder = async () => {
+    if (!canForceRsvpReminder || isQueueingRsvpReminder || rsvpReminderQueuedToday) return
+    setIsQueueingRsvpReminder(true)
+    setMessage("")
+    setErrorMessage("")
+    try {
+      const response = await fetch(getFunctionEndpoint("scheduling/events"), {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${window.sessionStorage.getItem(MINISTRY_SESSION_KEY)}`,
+        },
+        body: JSON.stringify({ action: "force_rsvp_reminder", eventId: displayedEvent.id }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.message || "Unable to queue the RSVP reminder")
+      setDetails((current) => current?.id === displayedEvent.id
+        ? { ...current, rsvpReminderQueuedToday: result.rsvpReminderQueuedToday }
+        : current)
+      setMessage(result.message)
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setIsQueueingRsvpReminder(false)
     }
   }
 
@@ -1660,7 +1691,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           {canEditNotes && (
             <EventNotesField value={notesDraft ?? displayedEvent.public_notes ?? ""} onChange={setNotesDraft} />
           )}
-          {(rsvpDeadline || canEditRsvpDeadline) && (
+          {(rsvpDeadline || canEditRsvpDeadline || canForceRsvpReminder) && (
             <div className="mt-3 text-sm text-gray-700">
               {canEditRsvpDeadline && rsvpDeadlineDraft !== null ? (
                 <form onSubmit={saveRsvpDeadline} className="flex flex-wrap items-end gap-2">
@@ -1696,6 +1727,14 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     <button type="button" onClick={() => setRsvpDeadlineDraft(toLocalDateTimeInput(rsvpDeadline))}
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold text-[#6f4f34] hover:bg-[#fbf8f4]">
                       <PencilSquareIcon className="size-4" /> Edit deadline
+                    </button>
+                  )}
+                  {canForceRsvpReminder && (
+                    <button type="button" onClick={forceRsvpReminder}
+                      disabled={isQueueingRsvpReminder || rsvpReminderQueuedToday}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#d5c2af] px-2 py-1 font-semibold text-[#6f4f34] hover:bg-[#fbf8f4] disabled:opacity-60">
+                      <BellAlertIcon className="size-4" />
+                      {isQueueingRsvpReminder ? "Queueing…" : rsvpReminderQueuedToday ? "Reminder queued today" : "Force Remind"}
                     </button>
                   )}
                 </div>

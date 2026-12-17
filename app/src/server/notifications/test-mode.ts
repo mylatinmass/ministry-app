@@ -61,8 +61,9 @@ export const getNotificationTestMode = async (
 export const applyNotificationTestMetadata = async (
   metadata: Record<string, any>,
   originalRecipientUserId: string,
+  queryable?: Parameters<typeof getNotificationTestMode>[0],
 ) => {
-  const testMode = await getNotificationTestMode()
+  const testMode = await getNotificationTestMode(queryable)
   if (!testMode.enabled) return metadata
   return {
     ...metadata,

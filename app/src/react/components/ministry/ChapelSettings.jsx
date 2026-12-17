@@ -16,6 +16,10 @@ import MinistryEvents from "./MinistryEvents"
 import AddMinistryDialog from "./AddMinistryDialog"
 
 const createRecurringEvent = { id: "add-event", label: "Create recurring event", recurringOnly: true }
+const schedulingEndpoint = getFunctionEndpoint("scheduling/events")
+const recurringDate = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "America/New_York",
+})
 
 const emptyObservance = {
   id: "",
@@ -153,7 +157,10 @@ const Field = ({ field, value, templates, disabled, onChange }) => {
 const ChapelSettings = ({ user, ministries }) => {
   const [data, setData] = React.useState(null)
   const [settings, setSettings] = React.useState(null)
-  const [showRecurringEvent, setShowRecurringEvent] = React.useState(false)
+  const [recurringAction, setRecurringAction] = React.useState(null)
+  const [series, setSeries] = React.useState(null)
+  const [seriesError, setSeriesError] = React.useState("")
+  const [seriesBusy, setSeriesBusy] = React.useState(false)
   const [showAddMinistry, setShowAddMinistry] = React.useState(false)
   const [editing, setEditing] = React.useState(false)
   const [observance, setObservance] = React.useState(null)
@@ -166,9 +173,9 @@ const ChapelSettings = ({ user, ministries }) => {
   const [message, setMessage] = React.useState("")
   const [errorMessage, setErrorMessage] = React.useState("")
 
-  const request = React.useCallback(async (options = {}) => {
+  const request = React.useCallback(async (options = {}, endpoint = getFunctionEndpoint("chapel-settings")) => {
     const token = window.sessionStorage.getItem(MINISTRY_SESSION_KEY)
-    const response = await fetch(getFunctionEndpoint("chapel-settings"), {
+    const response = await fetch(endpoint, {
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -189,6 +196,49 @@ const ChapelSettings = ({ user, ministries }) => {
       })
       .catch((error) => setErrorMessage(error.message))
   }, [request])
+
+  const loadRecurringSeries = React.useCallback(() => {
+    setSeriesError("")
+    return request({}, `${schedulingEndpoint}?recurringSeries=1`)
+      .then((result) => setSeries(result.series))
+      .catch((error) => setSeriesError(error.message))
+  }, [request])
+
+  React.useEffect(() => {
+    void loadRecurringSeries()
+  }, [loadRecurringSeries])
+
+  const editSeries = async (eventId) => {
+    setSeriesBusy(true)
+    setSeriesError("")
+    try {
+      const event = await request({}, `${schedulingEndpoint}?eventId=${encodeURIComponent(eventId)}`)
+      setRecurringAction({ ...createRecurringEvent, label: "Edit recurring event", editEvent: event })
+    } catch (error) {
+      setSeriesError(error.message)
+    } finally {
+      setSeriesBusy(false)
+    }
+  }
+
+  const removeSeries = async (item) => {
+    if (!window.confirm(`Remove “${item.title}” and all its upcoming occurrences? Past events will stay in the calendar history.`)) return
+    setSeriesBusy(true)
+    setSeriesError("")
+    try {
+      const result = await request({
+        method: "POST",
+        body: JSON.stringify({ action: "stop_recurring_series", seriesId: item.id }),
+      }, schedulingEndpoint)
+      setMessage(result.message)
+      setSeries((current) => current.filter((entry) => entry.id !== item.id))
+      window.dispatchEvent(new Event("ministry-events-updated"))
+    } catch (error) {
+      setSeriesError(error.message)
+    } finally {
+      setSeriesBusy(false)
+    }
+  }
 
   const save = async (body) => {
     setIsSaving(true)
@@ -220,14 +270,24 @@ const ChapelSettings = ({ user, ministries }) => {
     )
   }
 
-  if (showRecurringEvent && ministries.length) {
+  if (recurringAction && ministries.length) {
+    const ministry = ministries.find((item) => item.id === recurringAction.editEvent?.ministry_id) || ministries[0]
     return (
       <div className="space-y-4">
-        <button type="button" onClick={() => setShowRecurringEvent(false)}
+        <button type="button" onClick={() => setRecurringAction(null)}
           className="min-h-10 rounded-lg px-2 text-sm font-semibold text-[#6f4f34] hover:bg-gray-50">
           Back to Chapel Settings
         </button>
-        <MinistryEvents data={{ ministry: ministries[0], user }} ministries={ministries} activeAction={createRecurringEvent} />
+        <MinistryEvents
+          data={{ ministry, user }}
+          ministries={ministries}
+          activeAction={recurringAction}
+          onSeriesSaved={(feedback) => {
+            setRecurringAction(null)
+            setMessage(feedback)
+            void loadRecurringSeries()
+          }}
+        />
       </div>
     )
   }
@@ -405,17 +465,45 @@ const ChapelSettings = ({ user, ministries }) => {
         </div>
       </section>
 
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-        <div>
-          <h3 className="century-font text-2xl text-gray-950">Recurring events</h3>
-          {ministries.length === 0 && (
-            <p className="mt-1 text-sm text-gray-500">Add an active ministry before creating a recurring event.</p>
-          )}
+      <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="century-font text-2xl text-gray-950">Recurring events</h3>
+            {ministries.length === 0 && (
+              <p className="mt-1 text-sm text-gray-500">Add an active ministry before creating a recurring event.</p>
+            )}
+          </div>
+          <button type="button" onClick={() => setRecurringAction(createRecurringEvent)} disabled={ministries.length === 0 || seriesBusy}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34] disabled:opacity-50">
+            <PlusIcon className="size-5" /> Create recurring event
+          </button>
         </div>
-        <button type="button" onClick={() => setShowRecurringEvent(true)} disabled={ministries.length === 0}
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#896542] px-4 py-2 text-sm font-semibold text-white hover:bg-[#6f4f34] disabled:opacity-50">
-          <PlusIcon className="size-5" /> Create recurring event
-        </button>
+        {seriesError && <p role="alert" className="mt-3 text-sm text-red-700">{seriesError}</p>}
+        {series === null && !seriesError && <p role="status" className="mt-3 text-sm text-gray-500">Loading recurring events…</p>}
+        {series?.length === 0 && <p className="mt-3 text-sm text-gray-500">No upcoming recurring events.</p>}
+        {series?.length > 0 && (
+          <ul className="mt-4 divide-y divide-gray-100 rounded-xl border border-gray-200">
+            {series.map((item) => (
+              <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                <div>
+                  <p className="font-semibold text-gray-900">{item.title || "Recurring event"}</p>
+                  <p className="mt-1 text-sm text-gray-600">
+                    {item.start_time ? `${recurringDate.format(new Date(item.start_time))} Eastern` : "Awaiting the next scheduled occurrence"}
+                    {item.ongoing ? " · Ongoing" : " · Fixed series"}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" disabled={seriesBusy || !item.event_id} onClick={() => editSeries(item.event_id)}
+                    className="min-h-10 rounded-lg border border-gray-200 px-3 text-sm font-semibold text-[#6f4f34] disabled:opacity-50"
+                    aria-label={`Edit ${item.title || "recurring event"}`}>Edit</button>
+                  <button type="button" disabled={seriesBusy} onClick={() => removeSeries(item)}
+                    className="min-h-10 rounded-lg border border-gray-200 px-3 text-sm font-semibold text-red-700 disabled:opacity-50"
+                    aria-label={`Remove ${item.title || "recurring event"}`}>Remove</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <PrioryScheduleSettings />

@@ -217,7 +217,6 @@ const initialForm = (date = "") => ({
   confirmationDeadline: "",
   recurrenceFrequency: "none",
   recurrenceInterval: 1,
-  recurrenceCount: 12,
   recurrenceWeekday: 5,
   recurrenceOrdinal: 1,
   updateScope: "this_event",
@@ -253,12 +252,12 @@ const formatEventDate = (value) =>
     minute: "2-digit",
   }).format(new Date(value))
 
-const previewRepeatingDates = (form) => {
+const previewRepeatingDates = (form, now = new Date()) => {
   if (!form.startTime || form.recurrenceFrequency === "none") return []
   const start = new Date(form.startTime)
   if (Number.isNaN(start.getTime())) return []
-  const count = Math.min(8, Math.max(2, Number(form.recurrenceCount) || 12))
-  const interval = Math.min(12, Math.max(1, Number(form.recurrenceInterval) || 1))
+  const count = 8
+  const interval = Math.min(12, Math.max(1, Math.trunc(Number(form.recurrenceInterval)) || 1))
   const nthWeekday = (monthOffset, weekday, ordinal) => {
     const candidate = new Date(start)
     candidate.setDate(1)
@@ -300,20 +299,54 @@ const previewRepeatingDates = (form) => {
   ) {
     firstRuleMonthOffset += 1
   }
-  return Array.from({ length: count }, (_, index) => {
+  const occurrence = (index) => {
     if (form.recurrenceFrequency === "weekly") {
-      return new Date(start.getTime() + index * interval * 7 * 86_400_000)
+      const candidate = new Date(start)
+      candidate.setDate(candidate.getDate() + index * interval * 7)
+      return candidate
     }
     if (form.recurrenceFrequency === "monthly") {
       const candidate = new Date(start)
+      candidate.setDate(1)
       candidate.setMonth(candidate.getMonth() + index * interval)
+      const lastDay = new Date(candidate.getFullYear(), candidate.getMonth() + 1, 0).getDate()
+      candidate.setDate(Math.min(start.getDate(), lastDay))
       return candidate
     }
     return monthlyRuleCandidate(firstRuleMonthOffset + index * interval)
-  })
+  }
+  let firstUpcoming = 0
+  while (occurrence(firstUpcoming) <= now) firstUpcoming += 1
+  return Array.from({ length: count }, (_, index) => occurrence(firstUpcoming + index))
+}
+
+const formForExistingEvent = (event, updateScope = "this_event") => {
+  const recurrence = event.recurrence_rule || {}
+  return {
+    ...initialForm(),
+    eventId: event.id,
+    templateId: event.template_id || "",
+    originalTemplateId: event.template_id || "",
+    title: event.title,
+    description: event.description || "",
+    notes: event.public_notes || "",
+    location: event.location || "",
+    roomIds: event.room_ids || [],
+    startTime: toInputValue(event.start_time),
+    endTime: toInputValue(event.end_time),
+    confirmationDeadline: toInputValue(event.confirmation_deadline_at),
+    recurrenceFrequency: recurrence.frequency || "none",
+    recurrenceInterval: Number(recurrence.interval || 1),
+    recurrenceWeekday: Number(recurrence.weekday ?? 5),
+    recurrenceOrdinal: Number(recurrence.ordinal || 1),
+    updateScope,
+    participationType: event.participation_type || "members",
+    visibility: event.visibility || "public",
+  }
 }
 
 const eventFormForAction = (action) => {
+  if (action?.editEvent) return formForExistingEvent(action.editEvent, "this_and_future")
   const form = initialForm(action?.date)
   if (action?.recurringOnly) {
     return { ...form, recurrenceFrequency: "monthly_nth_weekday", recurrenceWeekday: 0 }
@@ -321,7 +354,7 @@ const eventFormForAction = (action) => {
   return action?.mcpDraft ? applyMcpEventDraft(form, action.mcpDraft) : form
 }
 
-const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, ministries, onMinistryChange, onMcpDraftPublished }) => {
+const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, ministries, onMinistryChange, onMcpDraftPublished, onSeriesSaved }) => {
   const [localMinistry, setLocalMinistry] = React.useState(null)
   React.useEffect(() => setLocalMinistry(null), [workspaceData.ministry.id])
   const data = localMinistry && !onMinistryChange
@@ -474,7 +507,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     )
     setMessage("")
     setErrorMessage("")
-  }, [activeAction.id, activeAction.event, activeAction.date, activeAction.mcpDraft, activeAction.recurringOnly])
+  }, [activeAction.id, activeAction.event, activeAction.date, activeAction.mcpDraft, activeAction.recurringOnly, activeAction.editEvent])
 
   React.useEffect(() => {
     if (
@@ -805,31 +838,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     setAssignmentSelections(next)
   }
 
-  const editEvent = (event) => {
-    const recurrence = event.recurrence_rule || {}
-    setForm({
-      ...initialForm(),
-      eventId: event.id,
-      templateId: event.template_id || "",
-      originalTemplateId: event.template_id || "",
-      title: event.title,
-      description: event.description || "",
-      notes: event.public_notes || "",
-      location: event.location || "",
-      roomIds: event.room_ids || [],
-      startTime: toInputValue(event.start_time),
-      endTime: toInputValue(event.end_time),
-      confirmationDeadline: toInputValue(event.confirmation_deadline_at),
-      recurrenceFrequency: recurrence.frequency || "none",
-      recurrenceInterval: Number(recurrence.interval || 1),
-      recurrenceCount: Number(recurrence.count || 12),
-      recurrenceWeekday: Number(recurrence.weekday ?? 5),
-      recurrenceOrdinal: Number(recurrence.ordinal || 1),
-      updateScope: "this_event",
-      participationType: event.participation_type || "members",
-      visibility: event.visibility || "public",
-    })
-  }
+  const editEvent = (event) => setForm(formForExistingEvent(event))
 
   const prepareClone = (event) => setForm(cloneFormForEvent(event))
 
@@ -851,11 +860,12 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
       throw new Error(result.message || "Unable to save event")
     }
     setMessage(result.message)
+    if (activeAction.recurringOnly) onSeriesSaved?.(result.message)
     if (body.mcpDraftId) onMcpDraftPublished?.()
     setForm(eventFormForAction(activeAction.recurringOnly ? activeAction : null))
     setConflictPreview(null)
     setConflictReason("")
-    if (activeAction.recurringOnly) window.dispatchEvent(new Event("ministry-events-updated"))
+    if (activeAction.recurringOnly || body.recurrence?.ongoing) window.dispatchEvent(new Event("ministry-events-updated"))
     else await loadData()
     return true
   }
@@ -874,7 +884,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
       const cloning = Boolean(form.sourceEventId)
       const requestedUpdateScope =
         editing && form.recurrenceFrequency !== "none"
-          ? event.nativeEvent?.submitter?.value === "this_and_future"
+          ? activeAction.recurringOnly || event.nativeEvent?.submitter?.value === "this_and_future"
             ? "this_and_future"
             : "this_event"
           : form.updateScope
@@ -902,7 +912,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
         recurrence: {
           frequency: form.recurrenceFrequency,
           interval: Number(form.recurrenceInterval),
-          count: Number(form.recurrenceCount),
+          ongoing: isNewEvent && creatingRepeatingEvent,
           weekday: Number(form.recurrenceWeekday),
           ordinal: Number(form.recurrenceOrdinal),
         },
@@ -1219,7 +1229,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
               </h3>
             </div>
             {isNewEvent && activeAction.id === "add-event" && !activeAction.recurringOnly && <MinistryEventAi />}
-            {(form.eventId || form.sourceEventId) && (
+            {!activeAction.recurringOnly && (form.eventId || form.sourceEventId) && (
               <button
                 type="button"
                 onClick={() => setForm(initialForm())}
@@ -1480,21 +1490,6 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                           </span>
                         </div>
                       </label>
-                      {!form.eventId && (
-                        <label className="text-sm text-gray-600">
-                          Number of events
-                          <input
-                            type="number"
-                            min="2"
-                            max="52"
-                            value={form.recurrenceCount}
-                            onChange={(event) =>
-                              updateField("recurrenceCount", Number(event.target.value))
-                            }
-                            className="mt-2 h-10 w-full rounded-lg border border-gray-200 px-3"
-                          />
-                        </label>
-                      )}
                     </>
                 </div>
                 {form.recurrenceFrequency === "monthly_nth_weekday" && (
@@ -1537,11 +1532,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                         </li>
                       ))}
                     </ul>
-                    {Number(form.recurrenceCount) > repeatingDatePreview.length && (
-                      <p className="mt-2 text-xs text-gray-500">
-                        + {Number(form.recurrenceCount) - repeatingDatePreview.length} more dates
-                      </p>
-                    )}
+                    <p className="mt-2 text-xs text-gray-600">This series continues until you remove it in Chapel Settings.</p>
                   </div>
                 )}
               </fieldset>
@@ -1959,7 +1950,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                       Position assignments
                     </h3>
                     <p className="mt-1 text-sm text-gray-500">
-                      Choose every position now. Nothing is saved until you publish the event.
+                      Choose members now or leave positions open for ministry admins to fill later.
                     </p>
                   </div>
                   {form.participationType !== "volunteers" && (
@@ -2047,16 +2038,18 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
             {form.eventId ? (
               canManageRecurrence && form.recurrenceFrequency !== "none" ? (
                 <>
-                  <button
-                    type="submit"
-                    name="updateScope"
-                    value="this_event"
-                    disabled={isSaving}
-                    className="inline-flex items-center gap-2 rounded-xl border border-[#896542] bg-white px-5 py-3 font-semibold text-[#6f4f34] hover:bg-[#f7f3ef] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <CheckIcon className="size-5" />
-                    {isSaving ? "Saving..." : "Update current event"}
-                  </button>
+                  {!activeAction.recurringOnly && (
+                    <button
+                      type="submit"
+                      name="updateScope"
+                      value="this_event"
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-2 rounded-xl border border-[#896542] bg-white px-5 py-3 font-semibold text-[#6f4f34] hover:bg-[#f7f3ef] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <CheckIcon className="size-5" />
+                      {isSaving ? "Saving..." : "Update current event"}
+                    </button>
+                  )}
                   <button
                     type="submit"
                     name="updateScope"

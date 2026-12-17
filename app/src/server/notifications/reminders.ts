@@ -12,6 +12,7 @@ import {
 } from "./assignment-notifications"
 import { processMinistryMessageDeliveries } from "./messages"
 import { expireAssignmentSubstitutionRequests } from "../scheduling/substitutions"
+import { extendOngoingEventSeries } from "../scheduling/events"
 import { syncPrioryAllocationsIfDue } from "../scheduling/priory-allocations"
 import { finalReminderEventIds } from "./reminder-cadence"
 
@@ -258,6 +259,10 @@ export const handleReminderProcessing = async (request: Request) => {
     console.error("Priory allocation synchronization failed:", error)
     return { failed: true, message: error?.message || "Priory synchronization failed" }
   })
+  const generatedRecurringEvents = await extendOngoingEventSeries().catch((error) => {
+    console.error("Unable to extend recurring events:", error)
+    return 0
+  })
   const expiredSubstitutionRequests =
     await expireAssignmentSubstitutionRequests()
   const queuedAttendanceCalls = await queueAttendanceCall().catch((error) => {
@@ -279,6 +284,7 @@ export const handleReminderProcessing = async (request: Request) => {
   return json({
     klaviyoProfiles,
     prioryAllocations,
+    generatedRecurringEvents,
     expiredSubstitutionRequests,
     reconciledAssignments: reconciled,
     queuedAttendanceCalls,

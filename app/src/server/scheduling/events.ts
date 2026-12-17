@@ -562,7 +562,7 @@ const normalizeRecurrence = (recurrence: any, minimumCount = 2) => {
     : "none"
   return {
     frequency,
-    interval: Math.min(12, Math.max(1, Number(recurrence?.interval) || 1)),
+    interval: Math.min(12, Math.max(1, Math.trunc(Number(recurrence?.interval)) || 1)),
     count:
       frequency === "none"
         ? 1
@@ -601,6 +601,7 @@ export const getOccurrenceStarts = (
   startInstant: Date,
   recurrence: any,
   minimumCount = 2,
+  offset = 0,
 ) => {
   const start = toChapelWallClock(startInstant)
   const normalized = normalizeRecurrence(recurrence, minimumCount)
@@ -621,10 +622,11 @@ export const getOccurrenceStarts = (
   }
 
   return Array.from({ length: count }, (_, index) => {
+    const occurrenceIndex = index + offset
     if (frequency === "weekly") {
-      return new Date(start.getTime() + index * interval * 7 * 86_400_000)
+      return new Date(start.getTime() + occurrenceIndex * interval * 7 * 86_400_000)
     }
-    if (frequency === "monthly") return addMonths(start, index * interval)
+    if (frequency === "monthly") return addMonths(start, occurrenceIndex * interval)
     if ([
       "first_friday",
       "first_saturday",
@@ -633,12 +635,38 @@ export const getOccurrenceStarts = (
     ].includes(frequency)) {
       return monthlyRuleCandidate(
         start,
-        firstRuleMonthOffset + index * interval,
+        firstRuleMonthOffset + occurrenceIndex * interval,
         normalized,
       )
     }
     return new Date(start)
   }).map(fromChapelWallClock)
+}
+
+const recurringEventHorizon = 90 * 86_400_000
+const recurringEventBatchSize = 12
+const recurringExtensionDate = (next: Date, last: Date) => new Date(Math.min(
+  next.getTime() - recurringEventHorizon,
+  last.getTime() - 86_400_000,
+))
+
+const planOngoingOccurrences = (start: Date, recurrence: any, offset: number, now: number) => {
+  const rule = { ...recurrence, count: recurringEventBatchSize }
+  let nextOrdinal = offset
+  let dates = getOccurrenceStarts(start, rule, 1, nextOrdinal)
+  while (dates.at(-1)!.getTime() <= now) {
+    nextOrdinal += dates.length
+    dates = getOccurrenceStarts(start, rule, 1, nextOrdinal)
+  }
+  const skipped = dates.findIndex((date) => date.getTime() > now)
+  nextOrdinal += skipped
+  const upcoming = skipped ? getOccurrenceStarts(start, rule, 1, nextOrdinal) : dates
+  const withinHorizon = upcoming.filter((date) => date.getTime() <= now + recurringEventHorizon)
+  const occurrences = withinHorizon.length ? withinHorizon : upcoming.slice(0, 1)
+  nextOrdinal += occurrences.length
+  const [nextOccurrence] = getOccurrenceStarts(start, { ...rule, count: 1 }, 1, nextOrdinal)
+  const extendAt = recurringExtensionDate(nextOccurrence, occurrences.at(-1)!)
+  return { occurrences, nextOrdinal, extendAt }
 }
 
 const loadTemplateStructure = async (
@@ -1157,6 +1185,7 @@ const fillAndReviewAutomaticSchedule = async (
   targetMinistryId: string | null = null,
   generation = "repeating_schedule",
   reviewPublication = true,
+  fillOpenPositions = true,
 ): Promise<AutomaticScheduleResult> => {
   const eventResult = await client.query(
     `SELECT * FROM events WHERE id = $1 FOR UPDATE`,
@@ -1227,7 +1256,7 @@ const fillAndReviewAutomaticSchedule = async (
   )
 
   const assignmentIds: string[] = []
-  for (const responsibility of responsibilities.rows) {
+  for (const responsibility of fillOpenPositions ? responsibilities.rows : []) {
     if (
       responsibility.is_public_assignment ||
       event.participation_type === "volunteers" ||
@@ -3731,6 +3760,7 @@ export const createEvents = async (
   client: PoolClient,
   context: any,
   body: any,
+  continuation?: { id: string; occurrences: Date[] },
 ) => {
   const templateId = cleanText(body.templateId, 100)
   const ministryId = cleanText(body.ministryId, 100)
@@ -3826,9 +3856,17 @@ export const createEvents = async (
   const confirmationOffset = confirmationDeadline
     ? confirmationDeadline.getTime() - start.getTime()
     : null
-  const occurrenceStarts = getOccurrenceStarts(start, body.recurrence)
+  const ongoing = body.recurrence?.ongoing === true
+  if (ongoing && normalizeRecurrence(body.recurrence).frequency === "none") {
+    throw Object.assign(new Error("Choose a repeating-event rule"), { status: 400 })
+  }
+  const initialPlan = ongoing && !continuation
+    ? planOngoingOccurrences(start, body.recurrence, 0, Date.now())
+    : null
+  const occurrenceStarts = continuation?.occurrences || initialPlan?.occurrences ||
+    getOccurrenceStarts(start, body.recurrence)
   if (
-    occurrenceStarts.length > 1 &&
+    (ongoing || occurrenceStarts.length > 1) &&
     !["owner", "super_admin"].includes(context.user.global_role)
   ) {
     throw Object.assign(
@@ -3837,10 +3875,10 @@ export const createEvents = async (
     )
   }
   const recurrenceGroupId =
-    occurrenceStarts.length > 1 ? randomUUID() : null
+    continuation?.id || (ongoing || occurrenceStarts.length > 1 ? randomUUID() : null)
   const recurrenceRule =
-    occurrenceStarts.length > 1
-      ? { ...normalizeRecurrence(body.recurrence), effectiveFrom: start.toISOString() }
+    recurrenceGroupId
+      ? { ...normalizeRecurrence(body.recurrence), ongoing, effectiveFrom: start.toISOString() }
       : null
   const status = "published"
   const participationType = PARTICIPATION_TYPES.has(body.participationType)
@@ -3913,6 +3951,7 @@ export const createEvents = async (
   const prioryEnabled = await client.query(
     `SELECT enabled FROM priory_integration_settings WHERE setting_key='primary'`,
   )
+  let requiresPrioryReview = false
   if (prioryEnabled.rows[0]?.enabled && status === "published") {
     const priestMinistry = await client.query(
       `SELECT id FROM ministries WHERE slug='priests' LIMIT 1`,
@@ -3923,7 +3962,8 @@ export const createEvents = async (
         (responsibility.ministry_id || structure.template.ministry_id) ===
         priestMinistryId,
     )
-    if (priestResponsibilities.length) {
+    requiresPrioryReview = priestResponsibilities.length > 0
+    if (requiresPrioryReview && !continuation) {
       const requestedByResponsibility = new Map(
         requestedAssignments.map((assignment: any) => [
           assignment.templateResponsibilityId,
@@ -3982,7 +4022,7 @@ export const createEvents = async (
     const conflicts = [...scheduleConflicts, ...roomConflicts]
     if (
       conflicts.length &&
-      !conflictOverride
+      !conflictOverride && !continuation
     ) {
       throw Object.assign(
         new Error("This event overlaps another event. Fix the time or explicitly ignore the warning."),
@@ -4001,7 +4041,7 @@ export const createEvents = async (
         recurrenceGroupId,
         recurrenceRule,
         recurrenceAnchorAt:
-          occurrenceStarts.length > 1 ? occurrenceStart : null,
+          recurrenceGroupId ? occurrenceStart : null,
         participationType,
         visibility,
         confirmationDeadline:
@@ -4034,6 +4074,7 @@ export const createEvents = async (
           assignment.templateResponsibilityId,
         )
         if (!responsibilityId) {
+          if (continuation) continue
           throw Object.assign(
             new Error("One of the selected positions is no longer in this template"),
             { status: 409 },
@@ -4112,21 +4153,88 @@ export const createEvents = async (
       eventId,
       !inlineResponsibilities.some((item) => EXPECTED_ATTENDANCE_MODES.includes(item.assignment_mode)),
     )
-    if (occurrenceStarts.length > 1) {
-      const generated = await fillAndReviewAutomaticSchedule(
-        client,
-        context,
-        eventId,
-        conflicts,
-        null,
-        "repeating_schedule",
-        false,
-      )
-      generatedSchedules.push(generated)
-      assignmentIds.push(...generated.assignmentIds)
+    if (recurrenceGroupId) {
+      // Leave open positions for ministry admins. Only review blocked renewals.
+      if (continuation && (conflicts.length || requiresPrioryReview)) {
+        generatedSchedules.push(await fillAndReviewAutomaticSchedule(
+          client, context, eventId, conflicts, null, "repeating_schedule", true, false,
+        ))
+      } else {
+        generatedSchedules.push({
+          eventId, published: true, assignmentIds: [], shortages: [], conflicts,
+        })
+      }
     }
   }
+  if (initialPlan) {
+    await client.query(
+      `INSERT INTO event_recurring_series (id, created_by, event_input, next_ordinal, extend_at)
+       VALUES ($1, $2, $3::JSONB, $4, $5)`,
+      [recurrenceGroupId, context.actor.id, JSON.stringify(body), initialPlan.nextOrdinal, initialPlan.extendAt],
+    )
+  }
   return { eventIds, assignmentIds, generatedSchedules }
+}
+
+export const extendOngoingEventSeries = async () => {
+  const pool = getPool()
+  const due = await pool.query(
+    `SELECT id FROM event_recurring_series
+     WHERE stopped_at IS NULL AND extend_at <= now()
+     ORDER BY extend_at, id LIMIT 3`,
+  )
+  let created = 0
+  for (const { id } of due.rows) {
+    const client = await pool.connect()
+    let publishedEvents: string[] = []
+    try {
+      await client.query("BEGIN")
+      const { rows: [series] } = await client.query(
+        `SELECT * FROM event_recurring_series
+         WHERE id = $1 AND stopped_at IS NULL AND extend_at <= now() FOR UPDATE`,
+        [id],
+      )
+      if (!series) {
+        await client.query("ROLLBACK")
+        continue
+      }
+      const { rows: [administrator] } = await client.query(
+        `SELECT id, global_role FROM ministry_accounts
+         WHERE status = 'active' AND global_role IN ('owner', 'super_admin')
+         ORDER BY (id = $1) DESC, id LIMIT 1`,
+        [series.created_by],
+      )
+      if (!administrator) throw new Error("A global administrator is required to extend an event series")
+      const context = { actor: administrator, user: administrator, authMethod: "scheduler" }
+      const input = series.event_input
+      const plan = planOngoingOccurrences(new Date(input.startTime), input.recurrence, Number(series.next_ordinal), Date.now())
+      const result = await createEvents(client, context, { ...input, conflictOverride: false }, { id, occurrences: plan.occurrences })
+      await client.query(
+        `UPDATE event_recurring_series SET next_ordinal = $2, extend_at = $3 WHERE id = $1`,
+        [id, plan.nextOrdinal, plan.extendAt],
+      )
+      await client.query("COMMIT")
+      created += result.eventIds.length
+      publishedEvents = result.generatedSchedules.filter((event) => event.published).map((event) => event.eventId)
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {})
+      console.error("Unable to extend event series", id, error instanceof Error ? error.message : error)
+      await client.query(
+        `UPDATE event_recurring_series SET extend_at = now() + INTERVAL '1 hour'
+         WHERE id = $1 AND stopped_at IS NULL AND extend_at <= now()`,
+        [id],
+      )
+    } finally {
+      client.release()
+    }
+    for (const eventId of publishedEvents) {
+      await sendEventScheduleNotifications(eventId, "published")
+        .catch((error) => console.error("Recurring event schedule alert failed", eventId, error))
+      await queueAttendanceCall(eventId)
+        .catch((error) => console.error("Recurring event attendance alert failed", eventId, error))
+    }
+  }
+  return created
 }
 
 const configureVolunteerSignup = async (
@@ -6046,6 +6154,9 @@ export const updateEvent = async (
         { status: 403 },
       )
     }
+    if (event.recurrence_rule?.ongoing === true) {
+      await client.query("SELECT id FROM event_recurring_series WHERE id = $1 FOR UPDATE", [event.recurrence_group_id])
+    }
     const futureEvents = await client.query(
       `
         SELECT id
@@ -6090,6 +6201,18 @@ export const updateEvent = async (
         eventId: futureEvent.id,
         updateScope: "this_event",
       })
+    }
+    if (nextRule.ongoing) {
+      await client.query(
+        `UPDATE event_recurring_series
+         SET id = $2, event_input = event_input || $3::JSONB
+         WHERE id = $1 AND stopped_at IS NULL`,
+        [event.recurrence_group_id, nextGroupId, JSON.stringify({
+          templateId: body.templateId,
+          useTemplatePositions: true,
+          assignments: [],
+        })],
+      )
     }
     return {
       message: `Template applied to ${futureEvents.rowCount || 0} future events`,
@@ -6742,6 +6865,9 @@ export const updateEvent = async (
         { status: 403 },
       )
     }
+    if (event.recurrence_rule?.ongoing === true) {
+      await client.query("SELECT id FROM event_recurring_series WHERE id = $1 FOR UPDATE", [event.recurrence_group_id])
+    }
     const anchor = event.recurrence_anchor_at || event.start_time
     const affectedResult = await client.query(
       `
@@ -6756,6 +6882,9 @@ export const updateEvent = async (
       [event.recurrence_group_id, anchor],
     )
     const affected = affectedResult.rows
+    if (!affected.length) {
+      throw Object.assign(new Error("There are no events left to update in this series"), { status: 409 })
+    }
     const normalizedRule = normalizeRecurrence({
       ...(event.recurrence_rule || {}),
       ...(body.recurrence || {}),
@@ -6767,6 +6896,9 @@ export const updateEvent = async (
       })
     }
     const occurrenceStarts = getOccurrenceStarts(start, normalizedRule, 1)
+    if (event.recurrence_rule?.ongoing === true && occurrenceStarts[0].getTime() <= Date.now()) {
+      throw Object.assign(new Error("Choose a future date and time for the first updated occurrence"), { status: 400 })
+    }
     const duration = end.getTime() - start.getTime()
     const confirmationOffset = confirmationDeadline
       ? confirmationDeadline.getTime() - start.getTime()
@@ -6774,6 +6906,7 @@ export const updateEvent = async (
     const nextGroupId = randomUUID()
     const nextRule = {
       ...normalizedRule,
+      ongoing: event.recurrence_rule?.ongoing === true,
       effectiveFrom: start.toISOString(),
       previousGroupId: event.recurrence_group_id,
     }
@@ -6907,6 +7040,30 @@ export const updateEvent = async (
         },
       })
       changedEventIds.push(affectedEvent.id)
+    }
+    if (nextRule.ongoing) {
+      const [nextDate] = getOccurrenceStarts(start, { ...normalizedRule, count: 1 }, 1, affected.length)
+      await client.query(
+        `UPDATE event_recurring_series
+         SET id = $2,
+             event_input = event_input || $3::JSONB,
+             next_ordinal = $4,
+             extend_at = $5
+         WHERE id = $1 AND stopped_at IS NULL`,
+        [event.recurrence_group_id, nextGroupId, JSON.stringify({
+          title,
+          description: cleanText(body.description),
+          location: cleanText(body.location, 500),
+          notes: body.notes,
+          startTime: start.toISOString(),
+          endTime: end.toISOString(),
+          confirmationDeadline: confirmationDeadline?.toISOString() || null,
+          participationType,
+          visibility,
+          roomIds,
+          recurrence: nextRule,
+        }), affected.length, recurringExtensionDate(nextDate, occurrenceStarts.at(-1)!)],
+      )
     }
     return {
       message: `${changedEventIds.length} future events updated with the new rule`,
@@ -7213,6 +7370,65 @@ const setEventPin = async (
   return { eventId, pinned }
 }
 
+const requireRecurringSeriesAdmin = (context: any) => {
+  if (!["owner", "super_admin"].includes(context.user.global_role)) {
+    throw Object.assign(new Error("Only a Super Admin can manage recurring event series"), { status: 403 })
+  }
+}
+
+const listRecurringSeries = async (client: PoolClient) => {
+  const result = await client.query(`
+    WITH upcoming AS (
+      SELECT DISTINCT ON (event.recurrence_group_id)
+        event.recurrence_group_id AS id, event.id AS event_id, event.title, event.start_time
+      FROM events event
+      WHERE event.recurrence_group_id IS NOT NULL
+        AND event.start_time > now() AND event.status IN ('draft', 'published')
+      ORDER BY event.recurrence_group_id, event.start_time, event.id
+    )
+    SELECT COALESCE(series.id, upcoming.id) AS id, upcoming.event_id, upcoming.start_time,
+      COALESCE(upcoming.title, series.event_input->>'title') AS title,
+      series.id IS NOT NULL AS ongoing
+    FROM upcoming
+    FULL JOIN event_recurring_series series ON series.id = upcoming.id
+    WHERE series.stopped_at IS NULL
+    ORDER BY title, id
+  `)
+  return result.rows
+}
+
+const stopRecurringSeries = async (client: PoolClient, context: any, id: string) => {
+  requireRecurringSeriesAdmin(context)
+  const stopped = await client.query(
+    `UPDATE event_recurring_series SET stopped_at = now()
+     WHERE id = $1 AND stopped_at IS NULL RETURNING id`,
+    [id],
+  )
+  const future = await client.query(
+    `SELECT id, status FROM events WHERE recurrence_group_id = $1
+       AND start_time > now() AND status IN ('draft', 'published')
+     ORDER BY id FOR UPDATE`,
+    [id],
+  )
+  if (!stopped.rowCount && !future.rowCount) {
+    throw Object.assign(new Error("This recurring series is no longer active"), { status: 404 })
+  }
+  const cancellations = []
+  for (const event of future.rows) {
+    const result = await updateEvent(client, context, { eventId: event.id, action: "delete_event" })
+    if (event.status === "published" && typeof result !== "string" && "affectedAssignmentIds" in result) {
+      cancellations.push({ id: event.id, affectedAssignmentIds: result.affectedAssignmentIds || [] })
+    }
+  }
+  await writeSchedulingAudit(client, context, {
+    action: "event_recurring_series.stopped",
+    entityType: "event_recurring_series",
+    entityId: id,
+    afterData: { removedEventCount: future.rowCount },
+  })
+  return cancellations
+}
+
 export const handleEvents = async (request: Request) => {
   const client = await getPool().connect()
   try {
@@ -7220,6 +7436,10 @@ export const handleEvents = async (request: Request) => {
     const url = new URL(request.url)
 
     if (request.method === "GET") {
+      if (url.searchParams.has("recurringSeries")) {
+        requireRecurringSeriesAdmin(context)
+        return json({ series: await listRecurringSeries(client) })
+      }
       const eventId = url.searchParams.get("eventId")
       if (eventId) {
         await syncAllAvailableMemberAssignments(client, context, eventId)
@@ -7243,6 +7463,19 @@ export const handleEvents = async (request: Request) => {
     await client.query("BEGIN")
     try {
       if (request.method === "POST") {
+        if (body.action === "stop_recurring_series") {
+          const id = cleanText(body.seriesId, 36)
+          if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
+            throw Object.assign(new Error("Invalid recurring series"), { status: 400 })
+          }
+          const cancellations = await stopRecurringSeries(client, context, id)
+          await client.query("COMMIT")
+          for (const event of cancellations) {
+            await sendEventScheduleNotifications(event.id, "cancelled", null, [], event.affectedAssignmentIds)
+              .catch((error) => console.error("Recurring event cancellation alert failed", event.id, error))
+          }
+          return json({ message: "Recurring series removed" })
+        }
         if (body.action === "preview_event_conflicts") {
           const preview = body.sourceEventId
             ? await cloneEvent(client, context, body, true)
@@ -7331,7 +7564,9 @@ export const handleEvents = async (request: Request) => {
         return json(
           {
             message:
-              creation.eventIds.length === 1
+              body.recurrence?.ongoing === true
+                ? "Recurring series created"
+                : creation.eventIds.length === 1
                 ? "Event published"
                 : `${creation.eventIds.length} repeating events created and published`,
             eventIds: creation.eventIds,

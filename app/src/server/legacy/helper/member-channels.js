@@ -5,9 +5,11 @@ const phone = value => {
 }
 
 
+// Registration connects email. Sending a test is optional and records delivery history only.
+const emailConnected = alias => `COALESCE(btrim(${alias}.email), '') <> ''`
+
 const connectionColumns = `
-  COALESCE(btrim(account.email), '') <> '' AND
-    lower(btrim(account.email)) = lower(btrim(account.notification_email_connected_value)) AS email_connected,
+  ${emailConnected("account")} AS email_connected,
   ${phone("COALESCE(NULLIF(account.phone, ''), account.telephone)")} =
     ${phone("account.notification_sms_connected_value")} AND
     ${phone("account.notification_sms_connected_value")} <> '' AS sms_connected,
@@ -38,4 +40,4 @@ function connected(row, channel) {
   return channel === "email" && Boolean(row.email_connected)
 }
 
-module.exports = { connectionColumns, independentAccount, connected }
+module.exports = { emailConnected, connectionColumns, independentAccount, connected }

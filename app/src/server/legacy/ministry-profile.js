@@ -1,3 +1,4 @@
+const { emailConnected } = require("./helper/member-channels")
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const {
@@ -74,8 +75,7 @@ const loadProfile = async (client, context) => {
           contact.notification_announcements_enabled,
           contact.notification_volunteer_opportunities_enabled,
           contact.sms_transactional_consent_at,
-          contact.notification_email_connected_value,
-          contact.notification_email_connected_at,
+          ${emailConnected("contact")} AS email_connected,
           contact.notification_sms_connected_value,
           contact.notification_sms_connected_at,
           EXISTS (
@@ -149,12 +149,7 @@ const loadProfile = async (client, context) => {
       push: Boolean(profile.notification_push_enabled),
     },
     notificationConnections: {
-      email: Boolean(
-        profile.email &&
-          profile.notification_email_connected_value &&
-          normalizeEmailConnection(profile.email) ===
-            normalizeEmailConnection(profile.notification_email_connected_value)
-      ),
+      email: Boolean(profile.email_connected),
       telegram: Boolean(profile.telegram_connected),
       sms: Boolean(
         profile.phone &&

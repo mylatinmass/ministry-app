@@ -1,3 +1,4 @@
+import useSwipeBack from "./useSwipeBack"
 import * as React from "react"
 
 const FOCUSABLE = [
@@ -9,7 +10,8 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",")
 
-const useAccessibleDialog = (open, onClose) => {
+const useAccessibleDialog = (open, onClose, onSwipeBack = onClose) => {
+  useSwipeBack(open, "dialog", onSwipeBack)
   const dialogRef = React.useRef(null)
   const returnFocusRef = React.useRef(null)
   const onCloseRef = React.useRef(onClose)

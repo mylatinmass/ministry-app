@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import { needsChannelSetup } from "../../utils/channelSetup"
 import DeviceSecurity from "./DeviceSecurity"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
@@ -694,6 +695,15 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
     }
   }
 
+  useSwipeBack(leaveMinistryDialog, "dialog", () => {
+    if (!isSaving) setLeaveMinistryDialog(null)
+  })
+  useSwipeBack(profile && draft && (isEditing || activeProfileSection !== "account"), "detail", () => {
+    if (isSaving) return
+    if (!isEditing) return selectProfileSection("account")
+    if (!sectionHasChanges(activeProfileSection, profile, draft) || window.confirm("Discard profile changes?")) cancelEditing()
+  })
+
   if (isLoading) {
     return (
       <p className="p-6 text-center text-gray-500">Loading your profile...</p>
@@ -873,7 +883,6 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
             <p className="mt-1">{profile.isEmailLinkSession
               ? "Sign in with your username and password to change notification methods."
               : "Connect and enable at least two methods. Select each method and save your changes."}</p>
-            {!profile.isEmailLinkSession && profile.email && !profile.notificationConnections?.email && <p>Use Connect beside Email to confirm your address.</p>}
           </div>
         )}
         <ProfileSectionHeading

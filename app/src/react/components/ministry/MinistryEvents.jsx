@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import { deadlineLead, recurringDeadline } from "./recurringDeadline.mjs"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import EventNotesField from "./EventNotesField"
@@ -1146,6 +1147,10 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
   const selectedAssignmentUserIds = new Set(
     Object.values(assignmentSelections).filter(Boolean),
   )
+
+  useSwipeBack(showForm && !activeAction.recurringOnly && !isNewEvent && activeAction.id !== "clone-event", "editor", () => {
+    if (!isSaving && window.confirm("Discard event changes?")) setForm(initialForm())
+  })
 
   if (isLoading && !showForm) {
     return <p className="p-6 text-center text-gray-500">Loading events...</p>

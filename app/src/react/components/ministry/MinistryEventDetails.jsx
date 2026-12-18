@@ -280,7 +280,24 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     if (closeTimer.current) window.clearTimeout(closeTimer.current)
     closeTimer.current = window.setTimeout(onClose, 300)
   }, [onClose])
-  const dialogRef = useAccessibleDialog(Boolean(event), closeDetails)
+  const dialogRef = useAccessibleDialog(Boolean(event), closeDetails, () => {
+    if (!isPresented || savingAssignmentId || savingSubstitutionId || isSendingParticipantMessage ||
+        isSavingResponsibility || isSavingRsvpDeadline || isDeletingEvent) return
+    if (matchingConflictPreview) return setMatchingConflictPreview(null)
+    if (showParticipantMessage) return setShowParticipantMessage(false)
+    if (substitutionForm) return setSubstitutionForm(null)
+    if (responsibilityForm || eventNameDraft !== null || rsvpDeadlineDraft !== null ||
+        notesDraft !== null || hasUnsavedChanges) {
+      if (!window.confirm("Discard unsaved changes?")) return
+      if (responsibilityForm) return setResponsibilityForm(null)
+      if (eventNameDraft !== null) return setEventNameDraft(null)
+      if (rsvpDeadlineDraft !== null) return setRsvpDeadlineDraft(null)
+      if (notesDraft !== null) return setNotesDraft(null)
+      if (isEditingResponsibilities) setAssignmentSelections(savedAssignmentSelections.current)
+    }
+    if (isEditingResponsibilities) setIsEditingResponsibilities(false)
+    else closeDetails()
+  })
 
   const { toggle: updateTimeSlot, optimistic } = useVolunteerToggles(
     event?.id,

@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import PushNotifications from "./PushNotifications"
 import { signOutDevice } from "../../utils/deviceSession"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
@@ -792,7 +793,10 @@ const MinistryHomeWorkspace = ({ data }) => {
     setAlertsData(result)
   }
 
-  const selectSection = (id, requestedEventView = "all") => {
+  const previousSections = React.useRef([])
+  const selectSection = (id, requestedEventView = "all", returning = false) => {
+    if (id === "home") previousSections.current = []
+    else if (!returning && id !== sectionId) previousSections.current.push([sectionId, eventView])
     setSetupChannels(false)
     setSectionId(id)
     if (id === "events") {
@@ -803,6 +807,16 @@ const MinistryHomeWorkspace = ({ data }) => {
     setProfileMenuOpen(false)
     window.history.replaceState({}, "", id === "home" ? "/" : `/?section=${id}`)
   }
+
+  useSwipeBack(profileMenuOpen, "menu", () => setProfileMenuOpen(false))
+  useSwipeBack(sectionId !== "home", "workspace", () => {
+    if (sectionId === "events" && showCreateEvent) {
+      if (window.confirm("Leave the event form and discard unsaved changes?")) setShowCreateEvent(false)
+    } else {
+      const [previous, view] = previousSections.current.pop() || ["home", "all"]
+      selectSection(previous, view, true)
+    }
+  })
 
   const cloneEventFromDetails = (event) => {
     clearMcpDraft()

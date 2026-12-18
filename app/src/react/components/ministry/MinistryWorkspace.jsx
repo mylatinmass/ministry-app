@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import { PendingAccessBadge, usePendingAccessCount } from "./MinistryAccessRequests"
 import * as React from "react"
@@ -214,21 +215,36 @@ const MinistryWorkspace = ({ data }) => {
     [data, visibleCalendarEvents],
   )
 
+  const previousAreas = React.useRef([])
   const openWorkspaceArea = (nextSectionId, nextActionId) => {
     const nextSection = availableSections.find(
       (section) => section.id === nextSectionId,
     )
     if (!nextSection) return
+    const nextAction = nextActionId || nextSection.actions[0].id
+    if (nextSection.id === sectionId && nextAction === actionId) return
+    if (nextSection.id === availableSections[0].id && nextAction === availableSections[0].actions[0].id) {
+      previousAreas.current = []
+    } else previousAreas.current.push([sectionId, actionId])
     setSectionId(nextSection.id)
-    setActionId(nextActionId || nextSection.actions[0].id)
+    setActionId(nextAction)
   }
+
+  useSwipeBack(profileMenuOpen, "menu", () => setProfileMenuOpen(false))
+  useSwipeBack(true, "workspace", () => {
+    if (actionId === "add-event" && !window.confirm("Leave the event form and discard unsaved changes?")) return
+    const previous = previousAreas.current.pop()
+    if (!previous) return window.location.assign(accountSectionUrl("ministries"))
+    setSectionId(previous[0])
+    setActionId(previous[1])
+  })
 
   const workspaceActions = activeSection.actions.filter(
     (item) => !item.managerOnly || canManageMembers,
   )
   const selectWorkspaceAction = (id) => {
     if (id === "settings") openWorkspaceArea("settings")
-    else setActionId(id)
+    else openWorkspaceArea(sectionId, id)
   }
 
   return (

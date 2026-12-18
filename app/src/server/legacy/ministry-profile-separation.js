@@ -143,7 +143,7 @@ const handler = async (event) => {
         `
           UPDATE ministry_accounts
           SET email = $1, phone = NULLIF($2, ''), telephone = NULLIF($2, ''),
-            username = $3, password_hash = $4, updated_at = now()
+            username = $3, password_hash = $4, notification_email_enabled = true, updated_at = now()
           WHERE id = $5
           RETURNING id, first_name, last_name, username, global_role, status
         `,

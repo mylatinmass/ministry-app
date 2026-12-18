@@ -8,6 +8,7 @@ const {
   getInvitationByToken: getPrivateInvitation,
   hashInvitationToken,
   getInvitationMinistries,
+  isValidEmail,
   toPublicInvitation,
 } = require("./helper/ministry-invitations")
 const {
@@ -296,6 +297,10 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
       })
     }
 
+    if (needsAccount && !isValidEmail(invitation.email || "")) {
+      await client.query("ROLLBACK")
+      return jsonResponse(400, { message: "A valid invitation email is required to register." })
+    }
     if (needsAccount) {
       const available = await isUsernameAvailable(client, accountFields.username, userId)
       if (!available) {
@@ -317,6 +322,7 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
               telephone = $3,
               username = $4,
               password_hash = $5,
+              notification_email_enabled = true,
               updated_at = now()
             WHERE id = $6 AND status = 'active'
             RETURNING id, first_name, last_name, username, global_role, status

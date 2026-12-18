@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import VolunteerFields from "./VolunteerFields"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import EventNotesField from "./EventNotesField"
@@ -53,6 +54,10 @@ const VolunteerEvents = ({ creating = false, onBack }) => {
   const [saving, setSaving] = React.useState(false)
   const [message, setMessage] = React.useState("")
   const [error, setError] = React.useState("")
+
+  useSwipeBack(creating && onBack, "detail", () => {
+    if (!saving && window.confirm("Leave the volunteer event form and discard unsaved changes?")) onBack()
+  })
 
   const loadEvents = React.useCallback(async () => {
     setLoading(true)

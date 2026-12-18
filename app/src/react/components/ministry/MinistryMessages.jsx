@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import {
@@ -40,6 +41,12 @@ const MinistryMessages = ({ onUnreadCountChange, initialMinistryId = "" }) => {
   const [receivedFilter, setReceivedFilter] = React.useState("all")
   const [expandedReceivedId, setExpandedReceivedId] = React.useState("")
   const [sending, setSending] = React.useState(false)
+  useSwipeBack(showComposer || expandedReceivedId, "detail", () => {
+    if (sending) return
+    if (showComposer) setShowComposer(false)
+    else setExpandedReceivedId("")
+  })
+
   const [memberSearch, setMemberSearch] = React.useState("")
   const [form, setForm] = React.useState({
     audience: "ministries",

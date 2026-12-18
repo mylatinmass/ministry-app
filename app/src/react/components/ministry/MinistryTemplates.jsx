@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import VolunteerFields from "./VolunteerFields"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
@@ -490,6 +491,16 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
   const ministryName = (ministryId) =>
     library.ministries.find((ministry) => ministry.id === ministryId)?.name ||
     "Ministry"
+
+  const editingTemplate = activeAction.id === "new-template" &&
+    (form.templateId || form.name || form.description || form.responsibilities.length)
+  useSwipeBack(pendingTemplateImpact || editingTemplate, "editor", () => {
+    if (isSaving) return
+    if (pendingTemplateImpact) return setPendingTemplateImpact(null)
+    if (!window.confirm("Leave the template and discard unsaved changes?")) return
+    setForm(initialForm(data.ministry.id))
+    setEditingMinistryId("")
+  })
 
   if (isLoading) {
     return <MinistryCardGridSkeleton label="Loading ministry templates" />

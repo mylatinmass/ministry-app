@@ -50,7 +50,7 @@ export default function VolunteerTaskList({ tasks, onToggle, disabled = false, r
             onClick={() => dialog.current.showModal()} className="rounded-lg p-3 text-[#896542] hover:bg-orange-50">
             <EyeIcon className="size-6" />
           </button>
-          <dialog ref={dialog} onKeyDown={(event) => event.stopPropagation()} aria-labelledby={titleId} className="m-auto max-h-[80dvh] w-11/12 max-w-lg overflow-y-auto rounded-2xl bg-white px-6 pb-4 shadow-xl backdrop:bg-black/40">
+          <dialog data-swipe-close="" ref={dialog} onKeyDown={(event) => event.stopPropagation()} aria-labelledby={titleId} className="m-auto max-h-[80dvh] w-11/12 max-w-lg overflow-y-auto rounded-2xl bg-white px-6 pb-4 shadow-xl backdrop:bg-black/40">
             <div className="sticky top-0 flex items-center justify-between border-b border-gray-100 bg-white py-3">
               <h2 id={titleId} className="text-xl font-semibold text-gray-900">Volunteers by task</h2>
               <button type="button" aria-label="Close volunteer list" className="p-3 text-gray-600" onClick={() => dialog.current.close()}><XMarkIcon className="size-5" /></button>

@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import MemberSort, { sortMembers } from "./MemberSort"
 import NewMemberBadge from "./NewMemberBadge"
 import PrivateInviteLink from "./PrivateInviteLink"
@@ -44,7 +45,7 @@ const channelReadiness = (channel, settings) => {
       label: channel === "push" ? "No active device" : "Not connected",
       detail:
         channel === "email"
-          ? "Ask the member to connect Email in Profile → Notifications."
+          ? "No email address is on file. Add one in Profile → Account."
           : channel === "telegram"
             ? "The member has not connected Telegram."
             : channel === "push"
@@ -224,6 +225,16 @@ const MinistryGlobalMembers = ({ onOpenProfile }) => {
       ministryId: addMinistryId,
     })
   }
+
+  useSwipeBack(selectedMember || inviteOpen || memberView !== "all", "detail", () => {
+    if (isSaving) return
+    if (selectedMember) {
+      setSelectedMemberId(null)
+      setMessage("")
+      setErrorMessage("")
+    } else if (inviteOpen) setInviteOpen(false)
+    else setMemberView("all")
+  })
 
   if (isLoading && !data) {
     return <p className="p-8 text-center text-gray-500">Loading members...</p>

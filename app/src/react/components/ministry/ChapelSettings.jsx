@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import {
@@ -261,6 +262,10 @@ const ChapelSettings = ({ user, ministries }) => {
       setIsSaving(false)
     }
   }
+
+  useSwipeBack(recurringAction, "section", () => {
+    if (window.confirm("Leave the recurring event form and discard unsaved changes?")) setRecurringAction(null)
+  })
 
   if (!data || !settings) {
     return (

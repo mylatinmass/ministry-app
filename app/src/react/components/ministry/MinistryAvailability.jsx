@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import {
@@ -319,6 +320,18 @@ const MinistryAvailability = ({ ministryId = "" }) => {
       allDay: false,
     })
   }
+
+  useSwipeBack(activeView === "weekly", "section", () => setActiveView("calendar"))
+  useSwipeBack(activeView === "weekly" ? creatingRule || editingRule : editingRangeId || selectedDate, "detail", () => {
+    if (saving) return
+    if (creatingRule || editingRule || editingRangeId) {
+      if (!window.confirm("Discard availability changes?")) return
+      if (creatingRule || editingRule) return cancelRuleForm()
+      setEditingRangeId("")
+      setRange({ startDate: "", endDate: "", label: "" })
+    } else if (showPartialAvailability) setShowPartialAvailability(false)
+    else setSelectedDate("")
+  })
 
   const setOverride = async (preference, times = null) => {
     const saved = await post(

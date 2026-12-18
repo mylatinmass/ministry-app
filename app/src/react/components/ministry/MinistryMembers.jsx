@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import MemberSort, { sortMembers } from "./MemberSort"
 import NewMemberBadge from "./NewMemberBadge"
 import PrivateInviteLink from "./PrivateInviteLink"
@@ -112,6 +113,11 @@ const MinistryMembers = ({ data, activeAction }) => {
   const [levelDropTargetId, setLevelDropTargetId] = React.useState("")
   const [message, setMessage] = React.useState("")
   const [errorMessage, setErrorMessage] = React.useState("")
+
+  useSwipeBack(selectedMemberId || showExistingMembers, "detail", () => {
+    if (selectedMemberId) setSelectedMemberId("")
+    else setShowExistingMembers(false)
+  })
 
   const endpoint = React.useMemo(() => {
     if (typeof window === "undefined") return ""

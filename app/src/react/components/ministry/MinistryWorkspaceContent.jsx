@@ -1,3 +1,4 @@
+import useSwipeBack from "../../hooks/useSwipeBack"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import {
@@ -915,6 +916,7 @@ const templateActions = [
 
 const MinistryTemplateSettings = ({ data }) => {
   const [activeAction, setActiveAction] = React.useState(templateActions[0])
+  useSwipeBack(activeAction !== templateActions[0], "section", () => setActiveAction(templateActions[0]))
   return (
     <section className="space-y-4" aria-label="Ministry templates">
       <div role="group" aria-label="Template actions" className="flex flex-wrap gap-2">

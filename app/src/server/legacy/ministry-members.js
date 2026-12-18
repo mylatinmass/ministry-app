@@ -1,3 +1,4 @@
+const { connectionColumns, independentAccount, connected } = require("./helper/member-channels")
 const { normalizeAccessCode, isAccessCode } = require("./helper/ministry-access-links")
 const { existingRequesterEligibility, listPendingAccessRequests } = require("./helper/access-request-review")
 const { Client } = require("pg")
@@ -1180,6 +1181,43 @@ const updateMembership = async (
       managedMinistries,
       body
     )
+  }
+
+  if (action === "activate_channel") {
+    if (!isGlobalManager(user) || actor.id !== user.id) {
+      return jsonResponse(403, { message: "Only a Super Admin can activate member channels" })
+    }
+    const channel = body.channel
+    if (!targetUserId || !["email", "sms", "telegram", "push"].includes(channel)) {
+      return jsonResponse(400, { message: "Select a member and notification method" })
+    }
+    const column = `notification_${channel}_enabled`
+    await client.query("BEGIN")
+    try {
+      const { rows: [account] } = await client.query(
+        `SELECT account.${column} AS enabled, ${connectionColumns}
+         FROM ministry_accounts account WHERE account.id = $1 AND ${independentAccount}
+         FOR UPDATE OF account`, [targetUserId]
+      )
+      if (!account || !connected(account, channel)) {
+        await client.query("ROLLBACK")
+        return jsonResponse(409, { message: "The member must finish connecting this method first." })
+      }
+      if (!account.enabled) {
+        await client.query(`UPDATE ministry_accounts SET ${column} = true, updated_at = now() WHERE id = $1`, [targetUserId])
+        await writeLevelAudit(client, {
+          actor, user, action: "member.channel_activated", entityType: "user",
+          entityId: targetUserId, ministryId: null,
+          beforeData: { channel, enabled: false }, afterData: { channel, enabled: true },
+        })
+        await queueKlaviyoProfileSync(client, targetUserId)
+      }
+      await client.query("COMMIT")
+      return jsonResponse(200, { success: true, message: "Notification method activated" })
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {})
+      throw error
+    }
   }
 
   if (action === "set_background_check_verified") {

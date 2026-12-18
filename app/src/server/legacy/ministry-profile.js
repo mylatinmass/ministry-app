@@ -137,6 +137,7 @@ const loadProfile = async (client, context) => {
     backgroundCheckVerifiedAt: profile.background_check_verified_at || null,
     appearanceTheme: profile.appearance_theme || "light",
     isManagedProfile: context.isManagedProfile,
+    isEmailLinkSession: Boolean(context.isEmailLinkSession),
     inheritsGuardianContact: context.isManagedProfile,
     notificationLeadMinutes: Number(profile.notification_lead_minutes || 60),
     notificationChannels: {
@@ -200,7 +201,7 @@ const validateProfile = (body) => {
   const username = normalizeUsername(body.username)
   const notificationLeadMinutes = Number(body.notificationLeadMinutes)
   const notificationChannels = {
-    email: body.notificationChannels?.email === true,
+    email: Boolean(email),
     telegram: body.notificationChannels?.telegram === true,
     sms: body.notificationChannels?.sms === true,
     push: body.notificationChannels?.push === true,
@@ -222,8 +223,8 @@ const validateProfile = (body) => {
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { error: "Enter a valid email address" }
   }
-  if (notificationChannels.email && !email) {
-    return { error: "Add an email address or turn off Email notifications" }
+  if (!email && body.notificationChannels?.email) {
+    return { error: "An email address is required" }
   }
   if (notificationChannels.sms && !phone) {
     return { error: "Add a telephone number or turn off SMS notifications" }
@@ -372,6 +373,7 @@ const handler = async (event) => {
       )
 
       const before = beforeResult.rows[0]
+      if (before?.email && !fields.email) return jsonResponse(400, { message: "An email address is required" })
       const emailConnectionValue =
         normalizeEmailConnection(before?.notification_email_connected_value) ===
         normalizeEmailConnection(fields.email)

@@ -160,7 +160,7 @@ const PushNotifications = React.forwardRef(function PushNotifications(
       await subscription?.unsubscribe()
       window.localStorage.removeItem(subscriptionStorageKey)
       setStatus("disabled")
-      onConnectionChange?.(false)
+      onConnectionChange?.(false, false)
       setMessage("Notifications are disabled on this device.")
     } catch (error) {
       setStatus("enabled")

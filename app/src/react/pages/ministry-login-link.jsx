@@ -34,6 +34,7 @@ const MinistryLoginLinkPage = ({ location }) => {
       .then((result) => {
         window.sessionStorage.setItem(MINISTRY_SESSION_KEY, result.token)
         window.sessionStorage.removeItem("ministry_visible_profile_ids")
+        window.sessionStorage.removeItem("channelSetupChecked")
         setStatus("success")
         setMessage("Signed in. Opening Ministries...")
         window.setTimeout(() => window.location.assign(returnTo), 350)

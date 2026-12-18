@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom"
 import VolunteerFields from "./VolunteerFields"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import useVolunteerToggles from "./useVolunteerToggles"
@@ -312,7 +313,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     setErrorMessage,
   )
 
-  if (!event) return null
+  if (!event || typeof document === "undefined") return null
 
   const displayedEvent = details || event
   const currentUserAssignments = (details?.responsibilities || []).flatMap(
@@ -1562,14 +1563,14 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     )
   }
 
-  return (
+  return createPortal(
     <div
       ref={dialogRef}
       tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ministry-event-details-title"
-      className={`fixed inset-0 z-[90] flex flex-col overflow-hidden bg-white transition-transform duration-300 ease-out lg:transition-none ${
+      className={`fixed inset-0 z-[90] flex flex-col overflow-hidden bg-white print:hidden transition-transform duration-300 ease-out lg:transition-none ${
         isPresented ? "translate-x-0" : "translate-x-full"
       }`}
     >
@@ -2967,7 +2968,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
       </main>
       </div>
       {(showSignupView || hasAttendanceRoster) && renderAssignmentResponseFooter()}
-    </div>
+    </div>,
+    document.body,
   )
 }
 

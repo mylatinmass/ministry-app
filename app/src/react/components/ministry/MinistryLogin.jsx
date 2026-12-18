@@ -39,6 +39,7 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
 
       window.sessionStorage.setItem(MINISTRY_SESSION_KEY, result.token)
       window.sessionStorage.removeItem("ministry_visible_profile_ids")
+      sessionStorage.removeItem("channelSetupChecked")
       onLoginSuccess(result.user)
     } catch (error) {
       setErrorMessage(
@@ -59,6 +60,7 @@ const MinistryLogin = ({ onLoginSuccess, passwordOnly = false }) => {
       const result = await security("login-finish", { challengeId, credential, remember })
       sessionStorage.setItem(MINISTRY_SESSION_KEY, result.token)
       sessionStorage.removeItem("ministry_visible_profile_ids")
+      sessionStorage.removeItem("channelSetupChecked")
       onLoginSuccess(result.user)
     } catch (error) {
       setErrorMessage(error.name === "NotAllowedError" ? "Passkey sign-in cancelled." : error.message)

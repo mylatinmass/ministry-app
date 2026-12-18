@@ -1,3 +1,4 @@
+const { connectionColumns, independentAccount, connected } = require("./helper/member-channels")
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const { existingMemberEligibility } = require("./helper/existing-member-eligibility")
@@ -283,23 +284,9 @@ const handler = async (event) => {
                   account.notification_schedule_changes_enabled,
                   account.notification_announcements_enabled,
                   account.notification_volunteer_opportunities_enabled,
-                  COALESCE(btrim(account.email), '') <> '' AS email_on_file,
-                  account.notification_sms_connected_value IS NOT NULL AS sms_connected,
-                  account.sms_transactional_consent_at IS NOT NULL AS sms_consented,
-                  EXISTS (
-                    SELECT 1
-                    FROM telegram_connections telegram
-                    WHERE telegram.account_user_id = account.id
-                      AND telegram.status = 'active'
-                  ) AS telegram_connected,
-                  (
-                    SELECT count(*)::INT
-                    FROM push_subscriptions subscription
-                    WHERE subscription.account_user_id = account.id
-                      AND subscription.status = 'active'
-                  ) AS active_push_devices
+                  ${connectionColumns}
                 FROM ministry_accounts account
-                WHERE account.status = 'active'
+                WHERE ${independentAccount}
               `
             )
           : Promise.resolve({ rows: [] }),
@@ -312,15 +299,15 @@ const handler = async (event) => {
           channels: {
             email: {
               enabled: Boolean(row.notification_email_enabled),
-              connected: Boolean(row.email_on_file),
+              connected: connected(row, "email"),
             },
             telegram: {
               enabled: Boolean(row.notification_telegram_enabled),
-              connected: Boolean(row.telegram_connected),
+              connected: connected(row, "telegram"),
             },
             push: {
               enabled: Boolean(row.notification_push_enabled),
-              connected: Number(row.active_push_devices) > 0,
+              connected: connected(row, "push"),
             },
             sms: {
               enabled: Boolean(row.notification_sms_enabled),

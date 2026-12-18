@@ -1,3 +1,4 @@
+import { needsChannelSetup } from "../../utils/channelSetup"
 import DeviceSecurity from "./DeviceSecurity"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
@@ -199,10 +200,14 @@ const Field = ({ label, name, value, isEditing, onChange, type = "text" }) => (
   </label>
 )
 
-const MinistryProfile = ({ initialUser, onUserUpdate }) => {
+const notificationDraft = profile => profile.email && !profile.isManagedProfile
+  ? { ...profile, notificationChannels: { ...profile.notificationChannels, email: true } }
+  : profile
+
+const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) => {
   const [profile, setProfile] = React.useState(null)
   const [draft, setDraft] = React.useState(null)
-  const [isEditing, setIsEditing] = React.useState(false)
+  const [isEditing, setIsEditing] = React.useState(setupChannels)
   const [isLoading, setIsLoading] = React.useState(true)
   const [isSaving, setIsSaving] = React.useState(false)
   const [message, setMessage] = React.useState("")
@@ -219,7 +224,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
   const [colorPickerChildId, setColorPickerChildId] = React.useState("")
   const [guardianEditorChildId, setGuardianEditorChildId] = React.useState("")
   const [leaveMinistryDialog, setLeaveMinistryDialog] = React.useState(null)
-  const [activeProfileSection, setActiveProfileSection] = React.useState("account")
+  const [activeProfileSection, setActiveProfileSection] = React.useState(setupChannels ? "notifications" : "account")
   const [testingChannel, setTestingChannel] = React.useState("")
   const [channelTestMessage, setChannelTestMessage] = React.useState("")
   const [devicePushConnected, setDevicePushConnected] = React.useState(false)
@@ -271,7 +276,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
             ...current,
             notificationConnections: {
               ...current.notificationConnections,
-              push: connected,
+              push: connected || (enabled === undefined && current.notificationConnections?.push),
             },
             notificationChannels: enabled ? { ...current.notificationChannels, push: true } : current.notificationChannels,
           }
@@ -309,8 +314,9 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
         return result.profile
       })
       .then((loadedProfile) => {
+        if (loadedProfile.isEmailLinkSession) setIsEditing(false)
         setProfile(loadedProfile)
-        setDraft(loadedProfile)
+        setDraft(notificationDraft(loadedProfile))
       })
       .catch((error) => {
         if (error.name !== "AbortError") setErrorMessage(error.message)
@@ -612,7 +618,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
   }
 
   const beginEditing = () => {
-    setDraft(profile)
+    setDraft(notificationDraft(profile))
     setIsEditing(true)
     setMessage("")
     setErrorMessage("")
@@ -861,6 +867,15 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
 
       {activeProfileSection === "notifications" && (
       <section className="border-b border-gray-100 py-4 sm:py-5">
+        {needsChannelSetup(profile) && (
+          <div role="alert" className="mb-4 rounded-xl border border-orange-300 bg-orange-50 p-4 text-sm text-orange-950">
+            <strong>PLEASE ACTIVATE A SECONDARY COMMUNICATION CHANNEL</strong>
+            <p className="mt-1">{profile.isEmailLinkSession
+              ? "Sign in with your username and password to change notification methods."
+              : "Connect and enable at least two methods. Select each method and save your changes."}</p>
+            {!profile.isEmailLinkSession && profile.email && !profile.notificationConnections?.email && <p>Use Connect beside Email to confirm your address.</p>}
+          </div>
+        )}
         <ProfileSectionHeading
           icon={BellAlertIcon}
           title="Notifications"
@@ -935,6 +950,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate }) => {
                           disabled={
                             !isEditing ||
                             profile.isManagedProfile ||
+                            (key === "email" && Boolean(profile.email)) ||
                             unavailable
                           }
                           className="mt-0.5 size-4 accent-[#896542] disabled:opacity-50"

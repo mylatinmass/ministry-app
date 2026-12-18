@@ -41,15 +41,15 @@ const channelReadiness = (channel, settings) => {
   if (!settings?.connected) {
     return {
       ready: false,
-      label: channel === "email" ? "No email on file" : channel === "push" ? "No active device" : "Not connected",
+      label: channel === "push" ? "No active device" : "Not connected",
       detail:
         channel === "email"
-          ? "No email is configured on this account."
+          ? "Ask the member to connect Email in Profile → Notifications."
           : channel === "telegram"
             ? "The member has not connected Telegram."
             : channel === "push"
               ? "The member has no active browser or device subscription."
-              : "No mobile number is configured on this account.",
+              : "Ask the member to connect SMS in Profile → Notifications.",
     }
   }
   if (channel === "sms" && !settings.consented) {
@@ -69,7 +69,7 @@ const channelReadiness = (channel, settings) => {
   return {
     ready: true,
     label: "Ready to receive",
-    detail: channel === "email" ? "An email address is on file and email notifications are enabled." : "Connected and enabled by the member.",
+    detail: channel === "email" ? "An email address is on file and email notifications are enabled." : "Connected and enabled.",
   }
 }
 
@@ -343,7 +343,7 @@ const MinistryGlobalMembers = ({ onOpenProfile }) => {
                 Communications and notifications
               </h3>
               <p className="mt-1 text-sm text-gray-500">
-                Connection and delivery readiness only. Contact details and platform identities remain private.
+                {Object.entries(selectedMember.communications.channels).filter(([key, value]) => channelReadiness(key, value).ready).length} active methods · At least two needed. Members must connect their own devices and grant consent.
               </p>
             </div>
 
@@ -381,6 +381,13 @@ const MinistryGlobalMembers = ({ onOpenProfile }) => {
                       <p className="mt-1 text-xs leading-5 text-gray-600">
                         {readiness.detail}
                       </p>
+                      {settings.connected && !settings.enabled && (channel !== "sms" || settings.consented) && (
+                        <button type="button" disabled={isSaving}
+                          className="mt-3 rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                          onClick={() => runMemberAction({ action: "activate_channel", userId: selectedMember.id, channel })}>
+                          Activate {communicationChannelLabels[channel]}
+                        </button>
+                      )}
                     </article>
                   )
                 }

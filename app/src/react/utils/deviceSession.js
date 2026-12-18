@@ -41,6 +41,7 @@ export function restoreSession() {
       return null
     }
     if (!result.response.ok) throw new Error("Unable to check your session. Please retry.")
+    if (!token) sessionStorage.removeItem("channelSetupChecked")
     sessionStorage.setItem(key, result.data.token)
     return result.data.token
   }

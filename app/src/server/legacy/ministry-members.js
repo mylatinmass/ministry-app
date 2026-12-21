@@ -17,7 +17,7 @@ const {
   normalizeEmail,
 } = require("./helper/ministry-invitations")
 const {
-  sendMinistryAccessDecisionEmail,
+  sendMinistryAccessDecisionEmail, rejectionReason, notifyRejection,
   sendMinistryInvitationEmail,
 } = require("./helper/ministry-invitation-email")
 const {
@@ -1033,6 +1033,11 @@ const updateMembership = async (
     return jsonResponse(400, { message: "Membership action is incomplete" })
   }
 
+  const reason = rejectionReason(body.reason)
+  if (["decline_app_member", "decline_request", "decline_access_request"].includes(action) && !reason) {
+    return jsonResponse(400, { message: "Enter a reason for rejection of up to 500 characters." })
+  }
+
   if (["approve_app_member", "decline_app_member"].includes(action)) {
     if (!isGlobalManager(user)) {
       return jsonResponse(403, {
@@ -1061,6 +1066,7 @@ const updateMembership = async (
 
     await client.query("BEGIN")
     try {
+      let notifyParent
       if (action === "decline_app_member") {
         const pendingResult = await client.query(
           `
@@ -1075,6 +1081,13 @@ const updateMembership = async (
           await client.query("ROLLBACK")
           return jsonResponse(404, { message: "Pending member not found" })
         }
+        const { rows: [guardian] } = await client.query(
+          `SELECT guardian.email FROM managed_profiles mp
+           JOIN ministry_accounts guardian ON guardian.id = mp.guardian_user_id
+           WHERE mp.child_user_id = $1 AND mp.status IN ('active','separation_pending')
+           ORDER BY mp.created_at LIMIT 1`, [targetUserId])
+        const child = pendingResult.rows[0]
+        notifyParent = () => notifyRejection(guardian?.email, reason, child.first_name + " " + child.last_name)
         if (!(await hasParticipationHistory(client, targetUserId))) {
           const deleted = await permanentlyDeleteUnusedProfile(
             client,
@@ -1091,12 +1104,12 @@ const updateMembership = async (
             entityId: targetUserId,
             ministryId: null,
             beforeData: pendingResult.rows[0],
-            afterData: { deleted: true },
+            afterData: { deleted: true, reason },
           })
           await client.query("COMMIT")
           return jsonResponse(200, {
             success: true,
-            message: "Pending profile declined and permanently removed",
+            message: "Pending profile declined and permanently removed. " + await notifyParent(),
           })
         }
       }
@@ -1155,6 +1168,7 @@ const updateMembership = async (
         beforeData: { status: "pending" },
         afterData: {
           status: nextStatus,
+          ...(notifyParent ? { reason } : {}),
           ministryIds: requestedMinistryIds,
         },
       })
@@ -1164,7 +1178,7 @@ const updateMembership = async (
         message:
           nextStatus === "active"
             ? "Member accepted into the app"
-            : "Member declined",
+            : "Member declined. " + await notifyParent(),
       })
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {})
@@ -1522,7 +1536,7 @@ const updateMembership = async (
     }
   }
 
-  if (!ministryId) {
+  if (!ministryId && action !== "decline_access_request") {
     return jsonResponse(400, { message: "Ministry is required" })
   }
 
@@ -1973,6 +1987,7 @@ const updateMembership = async (
         },
         afterData: {
           status: nextStatus,
+          ...(nextStatus === "declined" ? { reason } : {}),
           assignedMinistryId: nextStatus === "approved" ? approvalMinistryId : null,
           ...(accessRequest.existing_user_id ? { existingUserId: accessRequest.existing_user_id } : {}),
         },
@@ -2037,7 +2052,7 @@ const updateMembership = async (
       : accessRequest.requested_ministry_name
     const message = approved ? "Access request approved and membership activated" : "Access request declined"
     try {
-      await sendMinistryAccessDecisionEmail({ email: accessRequest.email, ministryName, approved })
+      await sendMinistryAccessDecisionEmail({ email: accessRequest.email, ministryName, approved, reason })
       return jsonResponse(200, { success: true, message: `${message}. Decision emailed.` })
     } catch (error) {
       console.error("Unable to email the Ministry access decision:", error?.code || error?.name)
@@ -2174,10 +2189,13 @@ const updateMembership = async (
     try {
       const requestResult = await client.query(
         `
-          SELECT id, child_user_id
-          FROM managed_profile_membership_requests
-          WHERE id = $1 AND ministry_id = $2 AND status = 'pending'
-          FOR UPDATE
+          SELECT request.id, request.child_user_id, guardian.email,
+            concat_ws(' ', child.first_name, child.last_name) AS child_name
+          FROM managed_profile_membership_requests request
+          JOIN ministry_accounts guardian ON guardian.id = request.guardian_user_id
+          JOIN ministry_accounts child ON child.id = request.child_user_id
+          WHERE request.id = $1 AND request.ministry_id = $2 AND request.status = 'pending'
+          FOR UPDATE OF request
         `,
         [requestId, ministryId]
       )
@@ -2224,8 +2242,8 @@ const updateMembership = async (
       await client.query(
         `
           INSERT INTO managed_profile_audit (
-            actor_user_id, subject_user_id, action, entity_type, entity_id
-          ) VALUES ($1, $2, $3, 'ministry', $4)
+            actor_user_id, subject_user_id, action, entity_type, entity_id, metadata
+          ) VALUES ($1, $2, $3, 'ministry', $4, $5::JSONB)
         `,
         [
           actor.id,
@@ -2234,6 +2252,7 @@ const updateMembership = async (
             ? "membership.approved"
             : "membership.declined",
           ministryId,
+          JSON.stringify(action === "decline_request" ? { reason } : {}),
         ]
       )
       await client.query("COMMIT")
@@ -2242,7 +2261,8 @@ const updateMembership = async (
         message:
           action === "approve_request"
             ? "Child membership approved"
-            : "Membership request declined",
+            : "Membership request declined. " + await notifyRejection(request.email, reason, request.child_name,
+              managedMinistries.find(item => item.id === ministryId)?.name),
       })
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {})

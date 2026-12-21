@@ -1,3 +1,4 @@
+const { rejectionReason, notifyRejection } = require("./helper/ministry-invitation-email")
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const { hashInvitationToken } = require("./helper/ministry-invitations")
@@ -39,6 +40,7 @@ const loadResponseContext = async (client, token) => {
         reviewer.last_name AS reviewer_last_name,
         child.first_name AS child_first_name,
         child.last_name AS child_last_name,
+        guardian.email AS guardian_email,
         guardian.first_name AS guardian_first_name,
         guardian.last_name AS guardian_last_name,
         ministry.name AS ministry_name,
@@ -89,6 +91,10 @@ const handler = async (event) => {
     }
     if (!["accept", "decline"].includes(body.action)) {
       return jsonResponse(400, { message: "Choose accept or decline" })
+    }
+    const reason = rejectionReason(body.reason)
+    if (body.action === "decline" && !reason) {
+      return jsonResponse(400, { message: "Enter a reason for rejection of up to 500 characters." })
     }
     let payload
     try {
@@ -177,14 +183,15 @@ const handler = async (event) => {
       await client.query(
         `
           INSERT INTO managed_profile_audit (
-            actor_user_id, subject_user_id, action, entity_type, entity_id
-          ) VALUES ($1, $2, $3, 'ministry', $4)
+            actor_user_id, subject_user_id, action, entity_type, entity_id, metadata
+          ) VALUES ($1, $2, $3, 'ministry', $4, $5::JSONB)
         `,
         [
           identity.actor.id,
           request.child_user_id,
           status === "approved" ? "membership.approved" : "membership.declined",
           request.ministry_id,
+          JSON.stringify(status === "declined" ? { reason } : {}),
         ]
       )
       await client.query("COMMIT")
@@ -192,7 +199,8 @@ const handler = async (event) => {
       return jsonResponse(200, {
         success: true,
         status,
-        message: status === "approved" ? "Membership approved" : "Membership request declined",
+        message: status === "approved" ? "Membership approved" : "Membership request declined. " +
+          await notifyRejection(context.guardian_email, reason, toPublicRequest(context).childName, context.ministry_name),
         request: toPublicRequest(updated),
       })
     } catch (error) {

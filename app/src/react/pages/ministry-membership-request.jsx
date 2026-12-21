@@ -1,3 +1,4 @@
+import RejectRequest from "../components/ministry/RejectRequest"
 import { restoreSession } from "../utils/deviceSession"
 import { ministryFetch as fetch } from "../utils/deviceSession"
 import * as React from "react"
@@ -56,7 +57,7 @@ const MembershipRequestPage = ({ location }) => {
       })
   }, [token])
 
-  const answer = async () => {
+  const answer = async (reason) => {
     setIsSubmitting(true)
     setMessage("")
     try {
@@ -67,7 +68,7 @@ const MembershipRequestPage = ({ location }) => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${window.sessionStorage.getItem(MINISTRY_SESSION_KEY) || ""}`,
         },
-        body: JSON.stringify({ action: intent, token }),
+        body: JSON.stringify({ action: intent, token, reason }),
       })
       const result = await response.json()
       if (!response.ok) {
@@ -78,7 +79,7 @@ const MembershipRequestPage = ({ location }) => {
       setStatus("answered")
       setMessage(result.message)
     } catch (error) {
-      setStatus("answered")
+      setStatus("ready")
       setMessage(error.message || "Unable to answer this request")
     } finally {
       setIsSubmitting(false)
@@ -101,8 +102,11 @@ const MembershipRequestPage = ({ location }) => {
           )}
           {status === "ready" && (
             <div className="mt-6">
-              <p className="text-sm text-gray-600">You are reviewing this as {request.reviewerName}. For security, membership decisions require username-and-password sign-in.</p>
-              {!needsPassword && <button type="button" onClick={answer} disabled={isSubmitting} className={`mt-5 w-full rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-50 ${intent === "accept" ? "bg-[#896542]" : "bg-gray-700"}`}>{isSubmitting ? "Recording response..." : intent === "accept" ? "Confirm acceptance" : "Confirm decline"}</button>}
+              <p className="mb-4 text-sm text-gray-600">You are reviewing this as {request.reviewerName}.</p>
+              {message && <p role="alert" className="mb-3 text-red-700">{message}</p>}
+              {!needsPassword && (intent === "accept"
+                ? <button type="button" onClick={() => answer()} disabled={isSubmitting} className="w-full rounded-xl bg-[#896542] px-5 py-3 font-semibold text-white">{isSubmitting ? "Recording response..." : "Confirm acceptance"}</button>
+                : <RejectRequest name={request.childName} guardian disabled={isSubmitting} onReject={answer} />)}
             </div>
           )}
           {(status === "error" || status === "answered") && <p className="mt-6 text-gray-700">{message}</p>}

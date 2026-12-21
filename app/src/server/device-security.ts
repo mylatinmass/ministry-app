@@ -26,9 +26,7 @@ async function identity(request: Request, client: any) {
 
 export async function requireRecentVerification(path: string, request: Request) {
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return
-  if (path === "ministry-membership-request-response" &&
-      (await request.clone().json().catch(() => null))?.action === "inspect") return
-  const sensitive = ["ministry-create", "chapel-settings", "mcp/approval", "mcp/consent", "ministry-membership-request-response"]
+  const sensitive = ["ministry-create", "chapel-settings", "mcp/approval", "mcp/consent"]
   if (!sensitive.includes(path)) {
     if (!["ministry-members", "ministry-profiles", "scheduling/events", "ministry-profile"].includes(path)) return
     const body = await request.clone().json().catch(() => null)
@@ -40,7 +38,6 @@ export async function requireRecentVerification(path: string, request: Request) 
     }
     const sensitiveActions = [
       "set_role", "set_global_role", "remove", "suppress_profile", "set_background_check_verified",
-      "approve_access_request", "approve_app_member", "decline_app_member", "approve_request",
       "update_access_link", "invite_guardian", "unlink_guardian", "start_separation", "delete_event",
     ]
     if (!sensitiveActions.includes(String(body?.action)) &&

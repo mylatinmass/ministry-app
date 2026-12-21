@@ -1,3 +1,4 @@
+import RejectRequest from "./RejectRequest"
 import useSwipeBack from "../../hooks/useSwipeBack"
 import MemberSort, { sortMembers } from "./MemberSort"
 import NewMemberBadge from "./NewMemberBadge"
@@ -1198,7 +1199,7 @@ const MinistryMembers = ({ data, activeAction }) => {
                       {request.eventTitle && <p className="mt-1 text-sm text-gray-600">{request.eventTitle}</p>}
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button type="button" onClick={() => updateMembership({ action: "approve_access_request", requestId: request.id })} className="rounded-lg bg-[#896542] px-3 py-2 text-xs font-semibold text-white">{request.hasExistingAccount ? "Approve membership" : "Approve and send invitation"}</button>
-                        <button type="button" onClick={() => updateMembership({ action: "decline_access_request", requestId: request.id })} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600">Decline</button>
+                        <RejectRequest name={`${request.firstName} ${request.lastName}`} onReject={reason => updateMembership({ action: "decline_access_request", requestId: request.id, reason })} />
                       </div>
                     </article>
                   )) : (
@@ -1215,7 +1216,7 @@ const MinistryMembers = ({ data, activeAction }) => {
                   <p className="mt-1 text-xs text-gray-500">Requested by {request.guardianName}</p>
                   <div className="mt-3 flex gap-2">
                     <button type="button" onClick={() => updateMembership({ action: "approve_request", requestId: request.id })} className="rounded-lg bg-[#896542] px-3 py-2 text-xs font-semibold text-white">Approve</button>
-                    <button type="button" onClick={() => updateMembership({ action: "decline_request", requestId: request.id })} className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600">Decline</button>
+                    <RejectRequest name={`${request.firstName} ${request.lastName}`} guardian onReject={reason => updateMembership({ action: "decline_request", requestId: request.id, reason })} />
                   </div>
                 </article>
               )) : (

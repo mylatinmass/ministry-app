@@ -1,3 +1,4 @@
+import RejectRequest from "./RejectRequest"
 import useSwipeBack from "../../hooks/useSwipeBack"
 import MemberSort, { sortMembers } from "./MemberSort"
 import NewMemberBadge from "./NewMemberBadge"
@@ -763,7 +764,7 @@ const MinistryGlobalMembers = ({ onOpenProfile }) => {
                   </div>
                   <div className="flex gap-2">
                     <button type="button" disabled={isSaving} onClick={() => runMemberAction({ action: "approve_app_member", userId: member.id, ministryIds: selectedIds })} className="rounded-lg bg-[#896542] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Accept</button>
-                    <button type="button" disabled={isSaving} onClick={() => runMemberAction({ action: "decline_app_member", userId: member.id })} className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-600 disabled:opacity-50">Decline</button>
+                    <RejectRequest name={`${member.firstName} ${member.lastName}`} guardian pendingProfile disabled={isSaving} onReject={reason => runMemberAction({ action: "decline_app_member", userId: member.id, reason })} />
                   </div>
                 </div>
                 <fieldset className="mt-4">

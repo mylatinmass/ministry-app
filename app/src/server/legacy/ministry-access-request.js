@@ -120,7 +120,7 @@ const handler = async (event, notifyAdmins) => {
         FROM ministry_access_requests
         WHERE lower(email) = $1
           AND source_ministry_id IS NOT DISTINCT FROM $2::UUID
-          AND (status = 'pending' OR created_at > now() - INTERVAL '24 hours')
+          AND (status = 'pending' OR (status <> 'declined' AND created_at > now() - INTERVAL '24 hours'))
         LIMIT 1
       `,
       [email, ministryId]

@@ -1,3 +1,4 @@
+import RejectRequest from "./RejectRequest"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import getFunctionEndpoint from "../../utils/getFunctionEndpoint"
@@ -62,7 +63,7 @@ const AccessRequestRow = ({ request, pending, onReview }) => {
           </select>
         )}
         <button type="button" disabled={pending || !ministryId} className="rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" onClick={() => onReview(request.id, "approve_access_request", ministryId)}>{request.hasExistingAccount ? "Approve membership" : "Approve and send invitation"}</button>
-        <button type="button" disabled={pending} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold disabled:opacity-50" onClick={() => onReview(request.id, "decline_access_request")}>Decline</button>
+        <RejectRequest name={`${request.firstName} ${request.lastName}`} disabled={pending} onReject={reason => onReview(request.id, "decline_access_request", undefined, reason)} />
       </div>
     </article>
   )
@@ -83,14 +84,14 @@ export default function MinistryAccessRequests({ count }) {
     return () => { cancelled = true }
   }, [count])
 
-  const review = async (requestId, action, ministryId) => {
+  const review = async (requestId, action, ministryId, reason) => {
     setPendingId(requestId)
     setError("")
     setMessage("")
     try {
       const result = await fetchRequests("", {
         method: "PATCH",
-        body: JSON.stringify({ requestId, action, ministryId }),
+        body: JSON.stringify({ requestId, action, ministryId, reason }),
       })
       setRequests((current) => current.filter((request) => request.id !== requestId))
       setMessage(result.message)

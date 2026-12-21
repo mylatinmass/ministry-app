@@ -105,17 +105,32 @@ const sendMinistryEmail = async (email, message) => {
 const sendMinistryInvitationEmail = (options) =>
   sendMinistryEmail(options.email, buildMinistryInvitationEmail(options))
 
-const sendMinistryAccessDecisionEmail = ({ email, ministryName, approved }) => {
+const sendMinistryAccessDecisionEmail = ({ email, ministryName, approved, reason, childName }) => {
   const name = ministryName?.replace(/\s+/g, " ").trim()
   const request = name ? `Your request to join ${name}` : "Your Ministry app access request"
   const subject = `${request} was ${approved ? "approved" : "declined"}`
   const text = approved
     ? `${subject}. You can sign in with your existing account now and open the ministry.\n\nhttps://ministry.mylatinmass.com/`
-    : `${subject}.`
+    : [subject + ".", childName && "Child profile — " + childName, reason,
+       "You can apply again when you’re ready.", "https://ministry.mylatinmass.com/"].filter(Boolean).join("\n\n")
   return sendMinistryEmail(email, { subject, text })
 }
 
+const rejectionReason = value => typeof value === "string" && value.trim().length <= 500 ? value.trim() : ""
+
+const notifyRejection = async (email, reason, childName, ministryName) => {
+  try {
+    if (!email) return "No contact email was available."
+    await sendMinistryAccessDecisionEmail({ email, reason, childName, ministryName, approved: false })
+    return "Reason emailed."
+  } catch {
+    return "The decision email could not be sent."
+  }
+}
+
 module.exports = {
+  rejectionReason,
+  notifyRejection,
   buildMinistryInvitationEmail,
   sendMinistryInvitationEmail,
   sendMinistryAccessDecisionEmail,

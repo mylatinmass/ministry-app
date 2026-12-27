@@ -29,6 +29,15 @@ test("device sessions, step-up, profile checks and WebAuthn challenges", { skip:
     "./legacy-auth": { getLegacyAuth: async () => auth },
     "./request": { json: (data, status=200, headers={}) => Response.json(data, { status, headers }) },
   }
+  let mail, accepted = false
+  dependencies["./notifications/delivery"] = { sendReliableEmail: async message => {
+    mail = message
+    return [{ status: accepted ? "sent" : "failed" }]
+  } }
+  const resetSource = await readFile("src/server/password-reset.ts", "utf8")
+  const resetJS = ts.transpileModule(resetSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  dependencies["./password-reset"] = {}
+  new Function("exports", "require", resetJS)(dependencies["./password-reset"], name => dependencies[name])
   new Function("exports", "require", js)(handlers, name => dependencies[name] || require(name))
   await pool.query(`
     CREATE TABLE ministry_accounts(id UUID PRIMARY KEY, password_hash TEXT, username TEXT, first_name TEXT, last_name TEXT, email TEXT, global_role TEXT, appearance_theme TEXT, status TEXT, is_volunteer_profile BOOL);
@@ -75,6 +84,7 @@ test("device sessions, step-up, profile checks and WebAuthn challenges", { skip:
   assert.notEqual(next,cookie)
   const childToken = (await refreshed.json()).token
   assert.equal((await call("list",childToken)).status,403)
+  assert.equal((await call("reset-send",childToken)).status,403)
   assert.equal((await call("refresh",null,cookie)).status,409)
   const options = await (await call("register-options",login.token)).json()
   assert.equal(options.options.authenticatorSelection.userVerification,"required")
@@ -123,4 +133,35 @@ test("device sessions, step-up, profile checks and WebAuthn challenges", { skip:
   assert.equal((await call("list",shared.token)).status,200)
   await pool.query("UPDATE ministry_accounts SET password_hash='changed' WHERE id=$1",[account])
   assert.equal((await call("list",shared.token)).status,401)
+
+  await pool.query("ALTER TABLE ministry_accounts ADD COLUMN updated_at timestamptz")
+  await pool.query((await readFile("migrations/20260805_01_add_ministry_login_links.sql","utf8")).replaceAll("STRING","TEXT"))
+  const email = "member@example.test"
+  await pool.query("UPDATE ministry_accounts SET email=$1,global_role='regular',is_volunteer_profile=true WHERE id=$2",[email,account])
+  process.env.MINISTRY_AUTH_ORIGIN = origin
+  process.env.ALLOW_PREVIEW_DELIVERY = "true"
+  const first = await auth.devices.issueSession(pool,{id:account},headers,false,"email_link")
+  assert.equal((await (await call("reset-preview",first.token)).json()).otherDevices,false)
+  const other = await auth.devices.issueSession(pool,{id:account},headers,true)
+  assert.equal((await (await call("reset-preview",first.token)).json()).otherDevices,true)
+  assert.equal(mail,undefined)
+  assert.equal((await call("reset-send",first.token,null,{email:"wrong@example.test"})).status,409)
+  assert.equal((await call("reset-send",first.token,null,{email})).status,503)
+  assert.equal((await call("list",other.token)).status,200)
+  accepted = true
+  assert.equal((await call("reset-send",first.token,null,{email})).status,200)
+  assert.equal(mail.to,email)
+  assert.equal((await call("reset-preview",first.token)).status,401)
+  assert.equal((await call("list",other.token)).status,401)
+  const token = mail.text.split("#token=")[1].split("\n")[0]
+  const finishReset = password => call("login-reset-finish",null,null,{token,password})
+  assert.equal((await finishReset("short")).status,400)
+  await pool.query("UPDATE ministry_login_links SET expires_at=now()-interval '1 minute'")
+  assert.equal((await finishReset(password)).status,410)
+  await pool.query("UPDATE ministry_login_links SET expires_at=now()+interval '1 minute'")
+  const nextPassword = randomUUID()
+  assert.equal((await finishReset(nextPassword)).status,200)
+  assert.equal((await finishReset(password)).status,410)
+  const saved = (await pool.query("SELECT password_hash FROM ministry_accounts WHERE id=$1",[account])).rows[0]
+  assert.ok(await auth.verifyPassword(nextPassword,saved.password_hash))
 })

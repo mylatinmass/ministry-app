@@ -54,7 +54,7 @@ const handler = async (event) => {
     if (result.rowCount !== 1) return jsonResponse(200, { success: true, message: genericMessage })
     const user = result.rows[0]
     const recent = await client.query(
-      `SELECT 1 FROM ministry_login_links WHERE user_id = $1 AND created_at > now() - INTERVAL '60 seconds' LIMIT 1`,
+      `SELECT 1 FROM ministry_login_links WHERE user_id = $1 AND token_hash NOT LIKE 'reset:%' AND created_at > now() - INTERVAL '60 seconds' LIMIT 1`,
       [user.id]
     )
     if (recent.rowCount) return jsonResponse(200, { success: true, message: genericMessage })
@@ -68,7 +68,7 @@ const handler = async (event) => {
     try {
       await client.query(
         `UPDATE ministry_login_links SET revoked_at = now()
-         WHERE user_id = $1 AND consumed_at IS NULL AND revoked_at IS NULL`,
+         WHERE user_id = $1 AND token_hash NOT LIKE 'reset:%' AND consumed_at IS NULL AND revoked_at IS NULL`,
         [user.id]
       )
       await client.query(

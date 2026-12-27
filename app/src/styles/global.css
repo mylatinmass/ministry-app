@@ -30,6 +30,9 @@ html[data-ministry-theme="dark"] body {
 
 html[data-ministry-theme="dark"] .ministry-workspace-shell,
 html[data-ministry-theme="dark"] .ministry-workspace-body,
+html[data-ministry-theme="dark"] [class~="bg-white/70"],
+html[data-ministry-theme="dark"] [class~="bg-white/80"],
+html[data-ministry-theme="dark"] [class~="bg-white/95"],
 html[data-ministry-theme="dark"] .bg-white {
   background-color: #1f2937 !important;
 }
@@ -71,10 +74,11 @@ html[data-ministry-theme="dark"] [class*="text-[#C1A387]"] {
   color: #6ee7b7 !important;
 }
 
-html[data-ministry-theme="dark"] [class*="bg-[#896542]"],
-html[data-ministry-theme="dark"] [class*="bg-[#6f4f34]"] {
-  background-color: #047857 !important;
-  color: #fff !important;
+html[data-ministry-theme="dark"] [class~="bg-[#896542]"],
+html[data-ministry-theme="dark"] [class~="bg-[#C1A387]"],
+html[data-ministry-theme="dark"] [class~="bg-[#6f4f34]"] {
+  background-color: #6ee7b7 !important;
+  color: #111827 !important;
 }
 
 html[data-ministry-theme="dark"] [class*="border-[#896542]"],
@@ -102,7 +106,12 @@ html[data-ministry-theme="dark"] textarea::placeholder {
 
 html[data-ministry-theme="dark"] .bg-orange-50,
 html[data-ministry-theme="dark"] [class*="bg-orange-50/"] {
-  background-color: #431407 !important;
+  background-color: #151d29 !important;
+}
+
+html[data-ministry-theme="dark"] button[class~="hover:bg-white"]:is(:hover, :focus-visible) {
+  background-color: #fff !important;
+  color: #1f2937 !important;
 }
 
 html[data-ministry-theme="dark"] .text-orange-700,

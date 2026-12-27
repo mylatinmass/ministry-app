@@ -200,6 +200,7 @@ const toPublicMinistryUser = (user) => ({
 
 module.exports = {
   devices: require("./device-session"),
+  hashPassword: require("../passwords").hashPassword,
   verifyPassword: require("../passwords").verifyPassword,
   createMinistryToken,
   getAuthorizedMinistryUserById,

@@ -1,3 +1,5 @@
+import { sendReliableEmail } from "./notifications/delivery"
+import { passwordReset } from "./password-reset"
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from "@simplewebauthn/server"
 import { getPool } from "./database"
 import { getLegacyAuth } from "./legacy-auth"
@@ -92,6 +94,8 @@ export async function deviceSecurity(request: Request) {
       return json({ token }, 200, { "Set-Cookie": cookie(next, seconds) })
     }
 
+    if (body.action === "login-reset-finish")
+      return await passwordReset(client, auth, body, null, origin, sendReliableEmail)
     const context = await identity(request, client)
     if (body.action === "logout") {
       if (context) await client.query("UPDATE ministry_device_sessions SET revoked_at=now() WHERE id=$1 AND account_id=$2", [context.sid, context.actor.id])
@@ -100,6 +104,17 @@ export async function deviceSecurity(request: Request) {
     }
     const login = ["login-options", "login-finish"].includes(body.action)
     if (!login && !context) return unauthorized()
+    if (["reset-preview", "reset-send"].includes(body.action)) {
+      if (context.isManagedProfile) return json({ message: "Switch to your own profile first." }, 403)
+      return await passwordReset(client, auth, body, context, origin, sendReliableEmail)
+    }
+    if (body.action === "set-appearance") {
+      if (context.isManagedProfile) return json({ message: "Switch to your own profile first." }, 403)
+      if (!["light", "dark"].includes(body.theme)) return json({ message: "Invalid appearance." }, 400)
+      await client.query("UPDATE ministry_accounts SET appearance_theme=$1, updated_at=now() WHERE id=$2",
+        [body.theme, context.actor.id])
+      return json({ success: true })
+    }
     if (!login && context.isEmailLinkSession) return json({ message: "Sign in with your password or passkey to manage devices." }, 403)
     const actor = context?.actor
     if (body.action === "verify") {

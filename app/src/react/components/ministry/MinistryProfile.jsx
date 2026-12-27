@@ -1,7 +1,7 @@
 import useSwipeBack from "../../hooks/useSwipeBack"
 import { needsChannelSetup } from "../../utils/channelSetup"
 import DeviceSecurity from "./DeviceSecurity"
-import { ministryFetch as fetch } from "../../utils/deviceSession"
+import { ministryFetch as fetch, security } from "../../utils/deviceSession"
 import * as React from "react"
 import { Link } from "../../compat/gatsby"
 import {
@@ -656,6 +656,29 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
     setActiveProfileSection(section)
   }
 
+  const toggleAppearance = async () => {
+    if (isSaving || profile.isManagedProfile) return
+    const previous = profile.appearanceTheme || "light"
+    const theme = previous === "dark" ? "light" : "dark"
+    const update = (appearanceTheme) => {
+      applyMinistryTheme(appearanceTheme)
+      setProfile(current => ({ ...current, appearanceTheme }))
+      setDraft(current => ({ ...current, appearanceTheme }))
+      onUserUpdate?.(current => ({ ...current, appearanceTheme }))
+    }
+    setIsSaving(true)
+    setErrorMessage("")
+    update(theme)
+    try {
+      await security("set-appearance", { theme })
+    } catch {
+      update(previous)
+      setErrorMessage("Couldn’t save your appearance. Please try again.")
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   const saveProfile = async () => {
     if (!sectionHasChanges(activeProfileSection, profile, draft)) return
     setIsSaving(true)
@@ -828,23 +851,15 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
               role="switch"
               aria-checked={(draft.appearanceTheme || "light") === "dark"}
               aria-label={`Use ${(draft.appearanceTheme || "light") === "dark" ? "light" : "dark"} appearance`}
-              disabled={!isEditing || profile.isManagedProfile}
-              onClick={() =>
-                setDraft((current) => ({
-                  ...current,
-                  appearanceTheme:
-                    (current.appearanceTheme || "light") === "dark"
-                      ? "light"
-                      : "dark",
-                }))
-              }
+              disabled={isSaving || profile.isManagedProfile}
+              onClick={toggleAppearance}
               className="mt-1 inline-flex rounded-full border border-gray-200 bg-gray-100 p-0.5 outline-none transition focus-visible:ring-2 focus-visible:ring-[#896542]/30 disabled:cursor-default"
             >
               <span
                 title="Light"
                 className={`grid size-8 place-items-center rounded-full transition ${
                   (draft.appearanceTheme || "light") === "light"
-                    ? "bg-white text-amber-500 shadow-sm"
+                    ? "bg-white text-orange-500 shadow-sm"
                     : "text-gray-400"
                 }`}
               >
@@ -855,7 +870,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
                 title="Dark"
                 className={`grid size-8 place-items-center rounded-full transition ${
                   (draft.appearanceTheme || "light") === "dark"
-                    ? "bg-gray-800 text-blue-200 shadow-sm"
+                    ? "bg-gray-800 text-[#C1A387] shadow-sm"
                     : "text-gray-400"
                 }`}
               >
@@ -873,7 +888,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
       </section>
       )}
 
-      {activeProfileSection === "account" && !profile.isManagedProfile && <DeviceSecurity />}
+      {activeProfileSection === "account" && !profile.isManagedProfile && <DeviceSecurity emailLink={profile.isEmailLinkSession} />}
 
       {activeProfileSection === "notifications" && (
       <section className="border-b border-gray-100 py-4 sm:py-5">

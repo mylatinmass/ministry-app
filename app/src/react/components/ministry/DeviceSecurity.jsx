@@ -1,12 +1,13 @@
+import ResetPassword from "./ResetPassword"
 import * as React from "react"
 import { security, signOutDevice } from "../../utils/deviceSession"
 
-export default function DeviceSecurity() {
+export default function DeviceSecurity({ emailLink }) {
   const [data, setData] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState("")
   const reload = async () => setData(await security("list"))
-  React.useEffect(() => { reload().catch(error => setError(error.message)) }, [])
+  React.useEffect(() => { if (!emailLink) reload().catch(error => setError(error.message)) }, [emailLink])
   async function change(action, id) {
     setBusy(true)
     setError("")
@@ -36,6 +37,9 @@ export default function DeviceSecurity() {
         {window.PublicKeyCredential ? (
           <button type="button" disabled={busy} onClick={() => change("register")} className="rounded-lg bg-[#896542] px-4 py-2 font-semibold text-white">Add a passkey</button>
         ) : <p>Passkeys are unavailable in this browser.</p>}
+      </>}
+      <ResetPassword />
+      {data && <>
         {data.keys.map(item => (
           <div key={item.id} className="flex items-center justify-between gap-3">
             <span>{item.device_name} · Added {new Date(item.created_at).toLocaleDateString()}</span>

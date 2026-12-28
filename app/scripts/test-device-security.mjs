@@ -45,9 +45,17 @@ test("device sessions, step-up, profile checks and WebAuthn challenges", { skip:
     CREATE TABLE ministry_members(user_id UUID, ministry_id UUID, status TEXT);
     CREATE TABLE managed_profiles(id UUID DEFAULT gen_random_uuid(),guardian_user_id UUID,child_user_id UUID,status TEXT);`)
   await pool.query(await readFile("migrations/20261214_02_device_sessions.sql", "utf8"))
+  await pool.query("ALTER TABLE ministry_accounts ADD COLUMN phone text, ADD COLUMN telephone text")
+  await pool.query(await readFile("migrations/20261226_01_unique_account_phone.sql","utf8"))
   const password = randomUUID()
   await pool.query("INSERT INTO ministry_accounts(id,username,status,global_role,password_hash) VALUES ($1,'parent','active','super_admin',$3), ($2,'child','active','regular',NULL)", [account,child,await hashPassword(password)])
   await pool.query("INSERT INTO managed_profiles(guardian_user_id,child_user_id,status) VALUES ($1,$2,'active')", [account,child])
+  const { checkPhone } = require("../src/server/legacy/helper/registration-rules.js")
+  await pool.query("UPDATE ministry_accounts SET telephone='+1 (305) 555-0123' WHERE id=$1",[account])
+  assert.equal((await checkPhone(pool,"305.555.0123",child)).status,409)
+  assert.equal(await checkPhone(pool,"3055550123",account),undefined)
+  assert.equal(await checkPhone(pool,"",child),undefined)
+  await assert.rejects(pool.query("UPDATE ministry_accounts SET phone='305-555-0123' WHERE id=$1",[child]), { code: "23505" })
   const request = (action, token, cookie, body={}, from=origin) => new Request(origin+"/api/device-security", {method:"POST", headers: {origin:from, "content-type":"application/json", ...(token ? { authorization:"Bearer "+token }:{}), ...(cookie ? {cookie}: {})},body:JSON.stringify({action,...body})})
   const call = (...args) => handlers.deviceSecurity(request(...args))
   await pool.query("ALTER TABLE ministry_accounts ADD COLUMN notification_push_enabled BOOLEAN DEFAULT false, ADD COLUMN notification_reminders_enabled BOOLEAN DEFAULT false")
@@ -164,4 +172,43 @@ test("device sessions, step-up, profile checks and WebAuthn challenges", { skip:
   assert.equal((await finishReset(password)).status,410)
   const saved = (await pool.query("SELECT password_hash FROM ministry_accounts WHERE id=$1",[account])).rows[0]
   assert.ok(await auth.verifyPassword(nextPassword,saved.password_hash))
+
+  await t.test("one setup email per independent account every 48 hours until connected", async () => {
+    await pool.query(`
+      ALTER TABLE ministry_accounts ADD COLUMN notification_email_enabled bool DEFAULT true,
+        ADD COLUMN notification_sms_enabled bool DEFAULT false, ADD COLUMN notification_telegram_enabled bool DEFAULT false,
+        ADD COLUMN sms_transactional_consent_at timestamptz, ADD COLUMN notification_sms_connected_value text;
+      CREATE TABLE telegram_connections(account_user_id uuid,status text);
+      CREATE TABLE ministry_profile_suppressions(user_id uuid,reactivated_at timestamptz);
+      UPDATE ministry_accounts SET notification_push_enabled=false,is_volunteer_profile=true;`)
+    await pool.query(await readFile("migrations/20261226_02_channel_reminders.sql","utf8"))
+    const source = await readFile("src/server/notifications/channel-reminders.ts","utf8")
+    const code = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+    const api = {}
+    new Function("exports","require",code)(api, name => name === "node:crypto" ? require(name) : {})
+    const status = auth.channelStatus
+    assert.equal((await pool.query(status)).rowCount,1)
+    let count = 0
+    const run = () => api.deliverChannelReminders(pool,status,5,async message => {
+      assert.equal(message.to,email)
+      count++
+      return [{status:"sent"}]
+    })
+    await Promise.all([run(),run()])
+    await run()
+    assert.equal(count,1)
+    assert.equal((await pool.query("SELECT next_attempt_at-last_sent_at=interval '48 hours' AS ok FROM ministry_channel_reminders")).rows[0].ok,true)
+    const due = () => pool.query("UPDATE ministry_channel_reminders SET next_attempt_at=now()")
+    await due()
+    await run()
+    assert.equal(count,2)
+    await due()
+    await pool.query("INSERT INTO telegram_connections VALUES ($1,'active')",[account])
+    await pool.query("UPDATE ministry_accounts SET notification_telegram_enabled=true")
+    await run()
+    assert.equal(count,2)
+    await pool.query("UPDATE ministry_accounts SET notification_telegram_enabled=false")
+    await run()
+    assert.equal(count,3)
+  })
 })

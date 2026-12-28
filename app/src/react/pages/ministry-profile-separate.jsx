@@ -1,3 +1,4 @@
+import AgeConfirmation from "../components/ministry/AgeConfirmation"
 import { ministryFetch as fetch } from "../utils/deviceSession"
 import * as React from "react"
 import { Link } from "../compat/gatsby"
@@ -76,7 +77,7 @@ const MinistryProfileSeparatePage = ({ location }) => {
       const response = await fetch(getFunctionEndpoint("ministry-profile-separation"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "accept", token, ...form }),
+        body: JSON.stringify({ action: "accept", token, ...form, ageConfirmed: event.currentTarget.elements.ageConfirmed?.checked === true }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.message)
@@ -108,6 +109,7 @@ const MinistryProfileSeparatePage = ({ location }) => {
               <label className="block text-sm font-semibold text-gray-700">Username<input name="username" value={form.username} onChange={updateField} onBlur={checkUsername} required minLength={4} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /><span className="mt-1 block min-h-5 text-xs font-normal text-gray-500">{usernameMessage}</span></label>
               <label className="block text-sm font-semibold text-gray-700">Phone (optional)<input name="phone" type="tel" value={form.phone} onChange={updateField} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
               <label className="block text-sm font-semibold text-gray-700">Password<input name="password" type="password" value={form.password} onChange={updateField} required minLength={8} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
+              <AgeConfirmation />
               <button type="submit" disabled={isSubmitting} className="w-full rounded-xl bg-[#896542] px-5 py-3 font-semibold text-white disabled:opacity-50">{isSubmitting ? "Activating..." : "Activate independent account"}</button>
               {message && <p role="alert" className="text-center text-sm text-red-600">{message}</p>}
             </form>

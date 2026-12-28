@@ -1,4 +1,3 @@
-import { needsChannelSetup } from "../../utils/channelSetup"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import { Helmet } from "react-helmet"
@@ -41,24 +40,7 @@ const MinistryHomeContent = () => {
 
           return result
         })
-        .then(async result => {
-          const id = result.user?.id
-          if (id && !result.isManagedProfile && sessionStorage.getItem("channelSetupChecked") !== id) {
-            try {
-              const response = await fetch(getFunctionEndpoint("ministry-profile"), {
-                headers: { Authorization: `Bearer ${token}` }, signal,
-              })
-              if (response.ok) {
-                const { profile } = await response.json()
-                if (signal.aborted) return
-                result.setupChannels = needsChannelSetup(profile)
-                sessionStorage.setItem("channelSetupChecked", id)
-              }
-            } catch (error) {
-              if (signal.aborted) return
-              console.warn("Unable to check notification methods", error)
-            }
-          }
+        .then(result => {
           if (!signal.aborted) setData(result)
         })
         .catch((error) => {

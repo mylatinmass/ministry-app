@@ -1,3 +1,4 @@
+const { ageMessage, checkPhone, conflict } = require("./helper/registration-rules")
 const { Client } = require("pg")
 const { hashPassword } = require("./passwords")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
@@ -188,6 +189,8 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
   let accountFields = null
   let passwordHash = null
   if (initialInvitation.account_required) {
+    if (initialInvitation.minor_approved === true ? body.minorApprovalConfirmed !== true : body.ageConfirmed !== true)
+      return jsonResponse(400, { message: initialInvitation.minor_approved ? "Confirm your prior approval." : ageMessage })
     accountFields = validateAccountFields(body)
     if (accountFields.error) {
       return jsonResponse(400, {
@@ -198,7 +201,7 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
     passwordHash = await hashPassword(accountFields.password)
   }
 
-  await client.query("BEGIN")
+  await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE")
   try {
     const invitation = await getInvitationByToken(client, token, {
       forUpdate: true,
@@ -302,6 +305,11 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
       return jsonResponse(400, { message: "A valid invitation email is required to register." })
     }
     if (needsAccount) {
+      const issue = await checkPhone(client, accountFields.phone, userId)
+      if (issue) {
+        await client.query("ROLLBACK")
+        return jsonResponse(issue.status, { message: issue.message, field: "phone" })
+      }
       const available = await isUsernameAvailable(client, accountFields.username, userId)
       if (!available) {
         await client.query("ROLLBACK")
@@ -496,10 +504,7 @@ const acceptInvitation = async (client, token, body, jwtSecret, onMembershipAcce
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {})
     if (error.code === "23505") {
-      return jsonResponse(409, {
-        message: "Username is already in use",
-        field: "username",
-      })
+      return jsonResponse(409, conflict(error))
     }
     throw error
   }

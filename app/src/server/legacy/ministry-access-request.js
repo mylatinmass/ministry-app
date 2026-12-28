@@ -1,3 +1,4 @@
+const { ageMessage, checkPhone } = require("./helper/registration-rules")
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const { isValidEmail, normalizeEmail } = require("./helper/ministry-invitations")
@@ -63,6 +64,7 @@ const handler = async (event, notifyAdmins) => {
     /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.eventId)
     ? body.eventId : null
 
+  if (!isLookup && body.ageConfirmed !== true) return jsonResponse(400, { message: ageMessage })
   if (!isLookup && (!firstName || !lastName || !isValidEmail(email))) {
     return jsonResponse(400, {
       message: "Enter your first name, last name, and a valid email address.",
@@ -87,6 +89,13 @@ const handler = async (event, notifyAdmins) => {
     if (isLookup) return jsonResponse(200, { ministryName: ministry.name })
     const ministryId = ministry?.id || null
 
+    const issue = await checkPhone(client, phone)
+    if (issue && issue.status === 400) return jsonResponse(400, { message: issue.message })
+    if (issue) {
+      const owner = await client.query("SELECT id FROM ministry_accounts WHERE lower(btrim(email))=$1", [email])
+      if (!owner.rowCount || await checkPhone(client, phone, owner.rows[0].id))
+        return jsonResponse(409, { message: "Please use your own contact details or sign in to an existing account." })
+    }
     const eligibleAccount = await client.query(
       `
         SELECT 1

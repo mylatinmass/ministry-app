@@ -199,6 +199,7 @@ const toPublicMinistryUser = (user) => ({
 })
 
 module.exports = {
+  channelStatus: require("./member-channels").channelStatus,
   devices: require("./device-session"),
   hashPassword: require("../passwords").hashPassword,
   verifyPassword: require("../passwords").verifyPassword,

@@ -50,6 +50,10 @@ const getInvitationByToken = async (client, token, options = {}) => {
         invitation.expires_at,
         invitation.responded_at,
         invitation.created_at,
+        EXISTS (SELECT 1 FROM ministry_audit_log audit
+          WHERE audit.entity_id = invitation.id AND audit.action = 'ministry_invitation.created'
+            AND audit.active_profile_user_id = invitation.requested_by
+            AND audit.after_data->>'minorApproved' = 'true') AS minor_approved,
         (
           SELECT u.username FROM ministry_accounts u
           WHERE u.id = invitation.invited_user_id
@@ -94,6 +98,7 @@ const toPublicInvitation = (invitation, ministries) => ({
     invitation.status === "pending" &&
     new Date(invitation.expires_at).getTime() <= Date.now(),
   accountRequired: Boolean(invitation.account_required),
+  minorApproved: invitation.minor_approved === true,
   expiresAt: invitation.expires_at,
   respondedAt: invitation.responded_at,
   ministries: ministries.map(({ id, name, slug }) => ({ id, name, slug })),

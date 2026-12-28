@@ -1,3 +1,4 @@
+const { ageMessage } = require("./helper/registration-rules")
 const { Client } = require("pg")
 const { hashPassword } = require("./passwords")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
@@ -52,6 +53,7 @@ const handler = async (event) => {
       })
     }
     if (body.action !== "activate") return jsonResponse(400, { message: "Unknown action" })
+    if (body.ageConfirmed !== true) return jsonResponse(400, { message: ageMessage })
     const password = body.password?.toString() || ""
     if (password.length < 8) return jsonResponse(400, { message: "Password must be at least 8 characters" })
     const passwordHash = await hashPassword(password)

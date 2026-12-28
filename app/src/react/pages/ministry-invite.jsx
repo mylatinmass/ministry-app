@@ -1,3 +1,4 @@
+import AgeConfirmation from "../components/ministry/AgeConfirmation"
 import { ministryFetch as fetch } from "../utils/deviceSession"
 import * as React from "react"
 import { Link } from "../compat/gatsby"
@@ -177,7 +178,9 @@ const MinistryInvitePage = ({ location }) => {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token, action: intent, ...form }),
+          body: JSON.stringify({ token, action: intent, ...form,
+            [invitation?.minorApproved ? "minorApprovalConfirmed" : "ageConfirmed"]:
+              event.currentTarget.elements.ageConfirmed?.checked === true }),
         }
       )
       const result = await readApiResponse(response)
@@ -274,6 +277,7 @@ const MinistryInvitePage = ({ location }) => {
                     <label className="text-sm font-semibold text-gray-700">Username<input name="username" value={form.username} onChange={updateField} onBlur={checkUsername} minLength={4} maxLength={40} required autoComplete="username" aria-describedby="invite-username-help" className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /><span id="invite-username-help" className={`mt-1 block min-h-5 text-xs font-normal ${usernameState.available === true ? "text-green-700" : usernameState.available === false ? "text-red-600" : "text-gray-500"}`}>{usernameState.message || "4–40 characters; no spaces or email address"}</span></label>
                     <label className="text-sm font-semibold text-gray-700 sm:col-span-2">Password<input name="password" type="password" value={form.password} onChange={updateField} minLength={8} required autoComplete="new-password" className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /><span className={`mt-1 block text-xs font-normal ${fieldErrors.password ? "text-red-600" : "text-gray-500"}`}>{fieldErrors.password || "At least 8 characters"}</span></label>
                   </div>
+                  <AgeConfirmation approved={invitation.minorApproved} />
                   <button type="submit" disabled={isSubmitting || usernameState.available === false || usernameState.checking} className="mt-6 w-full rounded-xl bg-[#896542] px-6 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{isSubmitting ? "Creating account..." : "Create account and join"}</button>
                   <button type="button" onClick={() => setIntent("decline")} className="mt-3 w-full py-2 text-sm font-semibold text-gray-500 hover:text-gray-800">Decline instead</button>
                 </div>

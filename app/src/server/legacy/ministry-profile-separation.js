@@ -1,3 +1,4 @@
+const { ageMessage, checkPhone, conflict } = require("./helper/registration-rules")
 const { Client } = require("pg")
 const { hashPassword } = require("./passwords")
 const {
@@ -100,6 +101,7 @@ const handler = async (event) => {
     }
 
     if (body.action !== "accept") return jsonResponse(400, { message: "Unknown activation action" })
+    if (body.ageConfirmed !== true) return jsonResponse(400, { message: ageMessage })
     const validationMessage = usernameError(username)
     const password = body.password?.toString() || ""
     const phone = body.phone?.toString().trim() || ""
@@ -115,12 +117,17 @@ const handler = async (event) => {
     if (duplicate.rowCount) return jsonResponse(409, { message: "Username is already in use" })
     const passwordHash = await hashPassword(password)
 
-    await client.query("BEGIN")
+    await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE")
     try {
       const locked = await loadSeparation(client, body.token, true)
       if (!locked || locked.status !== "pending" || new Date(locked.expires_at).getTime() <= Date.now()) {
         await client.query("ROLLBACK")
         return jsonResponse(409, { message: "This activation is no longer available" })
+      }
+      const issue = await checkPhone(client, phone, locked.child_user_id)
+      if (issue) {
+        await client.query("ROLLBACK")
+        return jsonResponse(issue.status, { message: issue.message })
       }
       const emailOwner = await client.query(
         `
@@ -183,7 +190,7 @@ const handler = async (event) => {
     }
   } catch (error) {
     console.error("Unable to activate independent profile:", error)
-    if (error.code === "23505") return jsonResponse(409, { message: "Username is already in use" })
+    if (error.code === "23505") return jsonResponse(409, conflict(error))
     return jsonResponse(500, { message: "Unable to activate this profile" })
   } finally {
     await client.end().catch(() => {})

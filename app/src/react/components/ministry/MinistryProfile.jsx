@@ -250,6 +250,11 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
     }
   }, [isSaving, leaveMinistryDialog])
 
+  React.useEffect(() => {
+    if (profile && setupChannels && !needsChannelSetup(profile))
+      window.dispatchEvent(new Event("ministry-channels-updated"))
+  }, [profile, setupChannels])
+
   const handleTelegramConnectionChange = React.useCallback((connected) => {
     const updateTelegramState = (current) =>
       current
@@ -653,6 +658,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
     setGuardianEditorChildId("")
     setMessage("")
     setErrorMessage("")
+    if (setupChannels && section === "notifications" && !profile.isEmailLinkSession) setIsEditing(true)
     setActiveProfileSection(section)
   }
 
@@ -702,7 +708,8 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
       setProfile(result.profile)
       setDraft(result.profile)
       applyMinistryTheme(result.profile.appearanceTheme)
-      setIsEditing(false)
+      setIsEditing(Boolean(setupChannels && activeProfileSection === "notifications"))
+      if (!setupChannels) window.dispatchEvent(new Event("ministry-channels-updated"))
       setMessage("Your account has been updated.")
       onUserUpdate?.({
         ...initialUser,
@@ -762,7 +769,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
     <div className="relative mx-auto max-w-5xl lg:pb-4">
       <MinistrySectionActions
         label="Profile sections"
-        actions={profileSections.map(([id, label, icon]) => ({
+        actions={profileSections.filter(([id]) => !setupChannels || ["account", "notifications"].includes(id)).map(([id, label, icon]) => ({
           id,
           label,
           icon,
@@ -893,11 +900,11 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
       {activeProfileSection === "notifications" && (
       <section className="border-b border-gray-100 py-4 sm:py-5">
         {needsChannelSetup(profile) && (
-          <div role="alert" className="mb-4 rounded-xl border border-orange-300 bg-orange-50 p-4 text-sm text-orange-950">
-            <strong>PLEASE ACTIVATE A SECONDARY COMMUNICATION CHANNEL</strong>
+          <div role="alert" className="mb-4 rounded-xl border border-orange-300 bg-orange-50 p-4 text-sm text-gray-900">
+            <strong>Two notification methods are required</strong>
             <p className="mt-1">{profile.isEmailLinkSession
-              ? "Sign in with your username and password to change notification methods."
-              : "Connect and enable at least two methods. Select each method and save your changes."}</p>
+              ? "Set up push notifications here, or sign out and use your password or passkey to change other methods."
+              : "Connect and enable two methods to continue. Choose push, Telegram or text messages alongside email. For texts, select SMS, accept consent, save, then tap Connect."}</p>
           </div>
         )}
         <ProfileSectionHeading
@@ -909,6 +916,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
           saving={isSaving}
           onToggleEdit={toggleSectionEditing}
           onSave={saveProfile}
+          showActions={!profile.isEmailLinkSession}
           guideId="profile-edit-notifications"
         />
           <div className="mt-4 min-w-0">
@@ -995,6 +1003,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
                           onClick={() => runNotificationMethodAction(key, connected)}
                           disabled={
                             profile.isManagedProfile ||
+                            (profile.isEmailLinkSession && key !== "push") ||
                             (["email", "sms"].includes(key) &&
                               (!canTest || Boolean(testingChannel)))
                           }
@@ -1530,7 +1539,7 @@ const MinistryProfile = ({ initialUser, onUserUpdate, setupChannels = false }) =
           <p role="alert" className="text-red-600">{errorMessage}</p>
         ) : message ? (
           <p role="status" className="font-medium text-green-700">{message}</p>
-        ) : isEditing ? (
+        ) : isEditing && !setupChannels ? (
           <p className="text-gray-500">
             Leave this profile view to discard unsaved changes.
           </p>

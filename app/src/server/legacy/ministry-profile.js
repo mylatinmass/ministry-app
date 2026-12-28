@@ -1,3 +1,4 @@
+const { checkPhone, conflict } = require("./helper/registration-rules")
 const { emailConnected } = require("./helper/member-channels")
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
@@ -380,6 +381,12 @@ const handler = async (event) => {
           ? before?.notification_sms_connected_value
           : null
 
+      await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE")
+      const issue = await checkPhone(client, fields.phone, context.user.id)
+      if (issue) {
+        await client.query("ROLLBACK")
+        return jsonResponse(issue.status, { message: issue.message })
+      }
       await client.query(
         `
           UPDATE ministry_accounts
@@ -447,6 +454,7 @@ const handler = async (event) => {
           context.user.id,
         ]
       )
+      await client.query("COMMIT")
       await queueKlaviyoProfileSync(client, context.user.id)
 
       await client.query(
@@ -507,9 +515,10 @@ const handler = async (event) => {
     const profile = await loadProfile(client, context)
     return jsonResponse(200, { profile })
   } catch (error) {
-    console.error("Unable to manage ministry profile:", error)
+    await client.query("ROLLBACK").catch(() => {})
+    console.error("Unable to manage ministry profile:", error.code)
     if (error.code === "23505") {
-      return jsonResponse(409, { message: "Username is already in use" })
+      return jsonResponse(409, conflict(error))
     }
     return jsonResponse(500, { message: "Unable to save profile" })
   } finally {

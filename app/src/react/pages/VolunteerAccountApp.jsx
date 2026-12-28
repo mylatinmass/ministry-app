@@ -1,3 +1,4 @@
+import AgeConfirmation from "../components/ministry/AgeConfirmation"
 import { ministryFetch as fetch } from "../utils/deviceSession"
 import * as React from "react"
 import { Link } from "../compat/gatsby"
@@ -61,7 +62,7 @@ const VolunteerAccountApp = () => {
       const response = await fetch(getFunctionEndpoint("volunteer-account-invitation"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "activate", token, password }),
+        body: JSON.stringify({ action: "activate", token, password, ageConfirmed: event.currentTarget.elements.ageConfirmed?.checked === true }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.message || "Unable to activate account")
@@ -100,6 +101,7 @@ const VolunteerAccountApp = () => {
               <label className="block text-sm font-semibold text-gray-700">Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required autoComplete="new-password" className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
               <label className="block text-sm font-semibold text-gray-700">Confirm password<input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} required autoComplete="new-password" className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
               {message && <p role="alert" className="text-center text-sm text-red-700">{message}</p>}
+              <AgeConfirmation />
               <button type="submit" disabled={status === "submitting"} className="w-full rounded-xl bg-[#896542] px-6 py-3 font-semibold text-white disabled:opacity-60">{status === "submitting" ? "Creating account..." : "Create my password"}</button>
             </form>
           )}

@@ -1,3 +1,4 @@
+import AgeConfirmation from "../components/ministry/AgeConfirmation"
 import SharedMinistryInvite from "./SharedMinistryInvite"
 import * as React from "react"
 import { Link } from "../compat/gatsby"
@@ -42,7 +43,7 @@ const AccessRequestApp = () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
+          ...form, ageConfirmed: event.currentTarget.elements.ageConfirmed?.checked === true,
           eventId: new URLSearchParams(window.location.search).get("event"),
         }),
       })
@@ -91,6 +92,7 @@ const AccessRequestApp = () => {
               <label className="block text-sm font-semibold text-gray-700">Phone <span className="font-normal text-gray-400">(optional)</span><input name="phone" type="tel" value={form.phone} onChange={updateField} autoComplete="tel" maxLength={50} className="mt-2 h-12 w-full rounded-xl border border-gray-200 px-3 font-normal" /></label>
               <label className="block text-sm font-semibold text-gray-700">Message <span className="font-normal text-gray-400">(optional)</span><textarea name="message" value={form.message} onChange={updateField} maxLength={2000} rows={4} placeholder="Anything the administrator should know" className="mt-2 w-full rounded-xl border border-gray-200 p-3 font-normal" /></label>
               <label className="absolute -left-[10000px]" aria-hidden="true">Website<input name="website" value={form.website} onChange={updateField} tabIndex={-1} autoComplete="off" /></label>
+              <AgeConfirmation />
               <button type="submit" disabled={status === "submitting"} className="w-full rounded-xl bg-[#896542] px-6 py-3 font-semibold text-white disabled:cursor-wait disabled:opacity-60">{status === "submitting" ? "Submitting..." : "Submit access request"}</button>
               {status === "error" && <p role="alert" className="text-center text-sm text-red-700">{feedback}</p>}
               <p className="text-center text-xs leading-relaxed text-gray-500">Submitting this form does not create an account or grant access. You will receive a private invitation only after approval.</p>

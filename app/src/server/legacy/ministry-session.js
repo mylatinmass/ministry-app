@@ -1,3 +1,4 @@
+const { channelStatus } = require("./helper/member-channels")
 const { Client } = require("pg")
 const { createGatsbyHandler } = require("./helper/gatsby-function-adapter")
 const {
@@ -47,8 +48,11 @@ const handler = async (event) => {
       })
     }
 
+    const methods = await client.query(
+      `SELECT method_count FROM (${channelStatus}) channels WHERE id=$1`, [context.actor.id])
     return jsonResponse(200, {
       valid: true,
+      setupChannels: Number(methods.rows[0]?.method_count ?? 0) < 2,
       actor: toPublicMinistryUser(context.actor),
       user: toPublicMinistryUser(context.user),
       isManagedProfile: context.isManagedProfile,

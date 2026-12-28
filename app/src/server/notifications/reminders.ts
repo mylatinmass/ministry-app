@@ -1,3 +1,4 @@
+import { processChannelReminders } from "./channel-reminders"
 import crypto from "node:crypto"
 import { getPool } from "../database"
 import { json } from "../request"
@@ -281,7 +282,12 @@ export const handleReminderProcessing = async (request: Request) => {
   const processedAlerts = await processNotificationDigests()
   const processedMessages = await processMinistryMessageDeliveries()
 
+  const channelReminders = await processChannelReminders().catch(error => {
+    console.error("Channel reminders failed", error.code || error.name)
+    return { failed: true }
+  })
   return json({
+    channelReminders,
     klaviyoProfiles,
     prioryAllocations,
     generatedRecurringEvents,

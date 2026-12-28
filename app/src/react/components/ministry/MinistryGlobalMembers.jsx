@@ -173,7 +173,7 @@ const MinistryGlobalMembers = ({ onOpenProfile }) => {
     }
   }
 
-  const sendInvitationRequest = async ({ email, ministryIds, delivery }) => {
+  const sendInvitationRequest = async ({ email, ministryIds, delivery, minorApproved }) => {
     setPrivateInvite(null)
     setMessage("")
     setErrorMessage("")
@@ -186,6 +186,7 @@ const MinistryGlobalMembers = ({ onOpenProfile }) => {
           email,
           ministryIds,
           delivery,
+          minorApproved,
         }),
       })
       const result = await response.json()
@@ -208,6 +209,7 @@ const MinistryGlobalMembers = ({ onOpenProfile }) => {
     event.preventDefault()
     const sent = await sendInvitationRequest({
       email: inviteEmail,
+      minorApproved: event.currentTarget.elements.minorApproved.checked,
       delivery: event.nativeEvent.submitter?.value === "link" ? "link" : "email",
       ministryIds: inviteMinistryIds,
     })
@@ -691,6 +693,10 @@ const MinistryGlobalMembers = ({ onOpenProfile }) => {
               placeholder="member@example.com"
               className="h-11 w-full max-w-lg rounded-lg border border-gray-200 bg-white px-3 text-sm"
             />
+            <label className="flex items-start gap-2 text-sm text-gray-700">
+              <input type="checkbox" name="minorApproved" key={inviteEmail} className="size-4 accent-orange-500" />
+              I approve this person under 18 for an independent account.
+            </label>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {data.invitableMinistries.map((ministry) => (
                 <label key={ministry.id} className="flex items-center gap-2 text-sm text-gray-700">

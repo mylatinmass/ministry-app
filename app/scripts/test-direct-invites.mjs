@@ -27,7 +27,11 @@ test("direct invites require management of all ministries",async()=>{
 test("a copied invite creates active membership once without an access request",async()=>{
   let invitation, joins=0, allowed=false
   const client = {query:async(sql,args)=>{
-    assert.doesNotMatch(sql,/ministry_access_requests/)
+    if (sql.includes("ministry_access_requests")) {
+      assert.match(sql, /UPDATE ministry_access_requests SET status='approved'/)
+      assert.match(sql, /WHERE status='pending' AND lower\(trim\(email\)\)=\$2 AND source_ministry_id=ANY/)
+      assert.deepEqual(args, ["admin", body.email, ["ministry"]])
+    }
     let rows=[]
     if(sql.includes("INSERT INTO ministry_invitations")) {
       invitation={id:"invite",requested_by:args[3],email:args[0],token_hash:args[2],expires_at:args[4],status:"pending",account_required:true}
@@ -54,6 +58,12 @@ test("a copied invite creates active membership once without an access request",
   const token=new URLSearchParams(url.hash.slice(1)).get("token")
   assert.equal(hashInvitationToken(token),invitation.token_hash)
   const profile={username:"newperson",firstName:"New",lastName:"Person",phone:"5555555555",password:"example-only"}
+  assert.equal((await accept(client,token,profile,"test",null,{})).statusCode,400)
+  assert.equal((await accept(client,token,{...profile,minorApprovalConfirmed:true},"test",null,{})).statusCode,400)
+  invitation.minor_approved=true
+  assert.equal((await accept(client,token,{...profile,ageConfirmed:true},"test",null,{})).statusCode,400)
+  invitation.minor_approved=false
+  profile.ageConfirmed=true
   assert.equal((await accept(client,token,{...profile,ministryIds:["other"],requested_by:"other"},"test",null,{})).statusCode,403)
   assert.equal(joins,0)
   allowed=true

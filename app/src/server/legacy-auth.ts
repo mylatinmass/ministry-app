@@ -1,4 +1,5 @@
 type LegacyAuth = {
+  channelStatus: string
   devices: typeof import("./legacy/helper/device-session.js")
   hashPassword: (password: string) => Promise<string>
   verifyPassword: (password: string, hash: string) => Promise<boolean>

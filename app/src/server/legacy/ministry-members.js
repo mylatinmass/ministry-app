@@ -819,6 +819,7 @@ const createInvitation = async (
         beforeData: null,
         afterData: {
           invitedUserId: existingUser?.id || null,
+          minorApproved: !accessReview && body.minorApproved === true,
           delivery: directLink ? "link" : "email",
           status: "pending",
           expiresAt,

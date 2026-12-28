@@ -44,7 +44,7 @@ const MinistrySectionActions = ({ actions, label }) => {
 
   return (
     <>
-      <nav aria-label={label} className="hidden shrink-0 justify-center lg:flex">
+      <nav aria-label={label} className={`shrink-0 justify-center ${mobileActionsHost ? "hidden lg:flex" : "flex"}`}>
         <div
           className="grid gap-1 rounded-2xl bg-gray-50 p-1.5 shadow-sm ring-1 ring-gray-100"
           style={{ gridTemplateColumns: `repeat(${visibleActions.length}, minmax(0, 1fr))` }}

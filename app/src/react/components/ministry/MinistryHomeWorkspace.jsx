@@ -471,10 +471,8 @@ const MinistryHomeWorkspace = ({ data }) => {
       ),
     [canManageMembers, isSuperAdmin]
   )
-  const [setupChannels, setSetupChannels] = React.useState(Boolean(data.setupChannels))
   const [sectionId, setSectionId] = React.useState(() => {
     if (typeof window === "undefined") return "home"
-    if (setupChannels) return "profile"
     const requestedSection = new URLSearchParams(window.location.search).get(
       "section"
     )
@@ -797,7 +795,6 @@ const MinistryHomeWorkspace = ({ data }) => {
   const selectSection = (id, requestedEventView = "all", returning = false) => {
     if (id === "home") previousSections.current = []
     else if (!returning && id !== sectionId) previousSections.current.push([sectionId, eventView])
-    setSetupChannels(false)
     setSectionId(id)
     if (id === "events") {
       setShowCreateEvent(false)
@@ -1383,7 +1380,6 @@ const MinistryHomeWorkspace = ({ data }) => {
   } else if (sectionId === "profile") {
     content = (
       <MinistryProfile
-        setupChannels={setupChannels}
         initialUser={currentUser}
         onUserUpdate={setCurrentUser}
       />

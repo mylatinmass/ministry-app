@@ -1,3 +1,4 @@
+import { rulesForMass } from "./mass-match.mjs"
 const origin = "https://ordo.fsspx.org"
 const settings = { lang: "en", source: "civitates-foederatae", congregation: "fsspx", mode: "civil" }
 const colors = { albus: "white", ruber: "red", viridis: "green", violaceus: "violet", niger: "black", roseus: "rose" }
@@ -27,7 +28,7 @@ const normalizeDay = day => {
 }
 
 const getCalendar = async (period, options = {}) => {
-  if (!/^\d{4}(?:\/\d{2}\/\d{2})?$/.test(period)) throw new Error("Invalid Ordo period")
+  if (!/^\d{4}(?:\/\d{2}(?:\/\d{2})?)?$/.test(period)) throw new Error("Invalid Ordo period")
   const query = new URLSearchParams({ ...settings, ...(options.rules ? { regulae: "1" } : {}) })
   const response = await (options.fetchImpl || fetch)(`${origin}/api/v1/calendar/${period}?${query}`, {
     signal: AbortSignal.timeout(10_000),
@@ -85,9 +86,12 @@ const toMinistryDay = (payload, date) => {
       ...(normalized.textsOf?.name ? [`Texts of ${normalized.textsOf.name}`] : []),
       ...labels(massRules),
     ],
-    massOptions: celebrations.map(item => {
+    massOptions: celebrations.flatMap(item => {
       const primary = item.id === day.celebration.id
-      return {
+      const option = {
+        rules: primary ? rulesForMass(payload) : [],
+        classLabel: [null,"I Class","II Class","III Class","IV Class"][Number(item.rank)] || null,
+        external: item.id === day.solemnity?.id,
         id: `sspx-${item.id}`,
         label: plainText(item.name),
         instructions: primary ? labels(massRules).join(" · ") : "",
@@ -97,6 +101,13 @@ const toMinistryDay = (payload, date) => {
         preface: primary ? plainText(rule("praefatio")?.label) || null : null,
         commemoration: primary ? commemorations.join(", ") || null : null,
       }
+      if (primary && date.endsWith("-12-25")) {
+        return ["Midnight", "Dawn", "Day"].map((name, index) => ({
+          ...option, id: option.id + (index ? "-" + (index + 1) : ""),
+          label: option.label + " · " + name, group: ["missa","2missa","3missa"][index],
+        }))
+      }
+      return [option]
     }),
     breviary: office,
     reminders: labels(directives.filter(rule => rule.section === "missae" && rule.level === "permissum")),

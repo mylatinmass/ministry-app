@@ -1,3 +1,4 @@
+import { handleMinistryFiles } from "../../server/ministry-files"
 import { deviceSecurity, requireRecentVerification } from "../../server/device-security"
 import type { APIRoute } from "astro"
 import { assertMinistryDatabaseIsolation } from "../../server/database"
@@ -92,6 +93,7 @@ const route: APIRoute = async ({ params, request }) => {
   if (path === "scheduling/availability") {
     return handleAvailability(request)
   }
+  if (path === "ministry-files") return handleMinistryFiles(request)
   if (path === "scheduling/ordo") {
     return handleOrdo(request)
   }

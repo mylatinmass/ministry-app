@@ -1,3 +1,4 @@
+import MinistryFiles from "./MinistryFiles"
 import useSwipeBack from "../../hooks/useSwipeBack"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
@@ -999,7 +1000,9 @@ const MinistryWorkspaceContent = ({
     URL.revokeObjectURL(url)
   }
 
-  if (section.id === "overview") {
+  if (activeAction.id === "files") {
+    content = <MinistryFiles key={data.ministry.id} ministryId={data.ministry.id} />
+  } else if (section.id === "overview") {
     content = (
       <OverviewContent
         data={data}

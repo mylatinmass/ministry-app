@@ -78,7 +78,7 @@ if (!connectionString) {
     )
     payload.massDays = (payload.massDays || []).map((day) => ({
       ...day,
-      eventName:
+      eventName: day.eventName?.trim() ||
         liturgicalNamesByDate.get(String(day.dayYMD || "").replaceAll("-", "")) ||
         "",
     }))

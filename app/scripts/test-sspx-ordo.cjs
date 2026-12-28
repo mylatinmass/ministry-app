@@ -86,7 +86,7 @@ test("refresh only updates the cached reference; approved event data survives a 
       cached = { ...cached, celebration: params[1], source_url: params[9], source_hash: params[12] }
       return { rows: [cached] }
     }
-    if (/^SELECT \* FROM ordo_days/.test(sql.trim())) return { rows: [cached] }
+    if (/^SELECT \*, liturgical_date::text AS civil_date FROM ordo_days/.test(sql.trim())) return { rows: [cached] }
     if (/^SELECT \*\s+FROM event_ordo_selections/.test(sql.trim())) return { rows: [approved] }
     assert.fail("Unexpected database operation: " + sql)
   } }

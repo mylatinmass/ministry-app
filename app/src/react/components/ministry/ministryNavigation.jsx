@@ -57,6 +57,7 @@ const ministrySections = [
       action("upcoming", "Upcoming", CalendarDaysIcon),
       action("members", "Members", UserGroupIcon),
       action("roles", "Open Roles", CheckCircleIcon),
+      action("files", "Files", BookOpenIcon),
       { ...action("settings", "Settings", Cog6ToothIcon), managerOnly: true },
     ],
   },
@@ -69,6 +70,7 @@ const ministrySections = [
       action("month", "Month", CalendarIcon),
       action("week", "Week", TableCellsIcon),
       action("today", "Today", ListBulletIcon),
+      action("files", "Files", BookOpenIcon),
       action("custom", "Custom", AdjustmentsHorizontalIcon),
     ],
   },
@@ -163,6 +165,7 @@ const memberSections = [
       action("month", "Month", CalendarIcon),
       action("week", "Week", TableCellsIcon),
       action("today", "Today", ListBulletIcon),
+      action("files", "Files", BookOpenIcon),
     ],
   },
   {

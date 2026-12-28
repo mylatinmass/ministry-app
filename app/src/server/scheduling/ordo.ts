@@ -1,3 +1,5 @@
+import { chooseMass } from "./mass-match.mjs"
+import { readTexts } from "./mass-texts.mjs"
 import { createHash } from "node:crypto"
 import ordo from "./sspx-ordo.mjs"
 import type { PoolClient } from "pg"
@@ -243,7 +245,7 @@ const toDateKey = (value: unknown) => {
 
 const rowToOrdoDay = (row: any) => ({
   id: row.id,
-  liturgicalDate: toDateKey(row.liturgical_date),
+  liturgicalDate: row.civil_date || toDateKey(row.liturgical_date),
   celebration: row.celebration,
   classLabel: row.class_label || null,
   vestmentColor: row.vestment_color || null,
@@ -304,7 +306,7 @@ const storeOrdoDay = async (
         source_hash = excluded.source_hash,
         fetched_at = now(),
         updated_at = now()
-      RETURNING *
+      RETURNING *, liturgical_date::text AS civil_date
     `,
     [
       parsed.liturgicalDate,
@@ -331,7 +333,7 @@ const loadOrdoDay = async (
   forceRefresh = false,
 ) => {
   const currentResult = await client.query(
-    `SELECT * FROM ordo_days WHERE liturgical_date = $1::DATE LIMIT 1`,
+    `SELECT *, liturgical_date::text AS civil_date FROM ordo_days WHERE liturgical_date = $1::DATE LIMIT 1`,
     [liturgicalDate],
   )
   const current = currentResult.rows[0]
@@ -340,7 +342,7 @@ const loadOrdoDay = async (
     Number(process.env.ORDO_REFRESH_HOURS) || DEFAULT_REFRESH_HOURS,
   )
   const isFresh =
-    current &&
+    current && Array.isArray(current.mass_options?.[0]?.rules) &&
     typeof current.breviary?._fastingObservance === "string" &&
     String(current.source_url || "").startsWith("https://ordo.fsspx.org/") &&
     Date.now() - new Date(current.fetched_at).getTime() <
@@ -373,6 +375,31 @@ const loadOrdoDay = async (
   }
 }
 
+const canReviewMasses = async (client: PoolClient, user: Record<string, any>) => (["owner","super_admin"].includes(user.global_role) ||
+    (await client.query(`SELECT 1 FROM ministry_members mm JOIN ministries m ON m.id=mm.ministry_id
+       WHERE mm.user_id=$1 AND mm.status='active' AND mm.level IN ('owner','admin')
+         AND m.status='active' AND m.slug IN ('altar-servers','sacristans') LIMIT 1`,[user.id])).rows.length > 0)
+
+// Compare the same calendar entries used by the event reader without fetching each day separately.
+async function unmatchedMasses(events: any[]) {
+  const months = [...new Set(events.map(event => toDateKey(event.start_time).slice(0,7)))]
+  const days = new Map<string,any>()
+  await Promise.all(months.map(async month => {
+    try {
+      const calendar = await ordo.getCalendar(month.replace("-","/"))
+      for (const day of calendar.days) days.set(day.date,day)
+    } catch {
+      // A network outage is not a mismatched celebration.
+    }
+  }))
+  return events.filter(event => {
+    if (!event.schedule_source_key || !event.schedule_source_payload) return true
+    const date = toDateKey(event.start_time)
+    const day = days.get(date)
+    return day && !chooseMass(event,ordo.toMinistryDay({day},date).massOptions)
+  }).map(({id,title,start_time}) => ({id,title,start_time}))
+}
+
 const loadEventAccess = async (
   client: PoolClient,
   user: Record<string, any>,
@@ -381,7 +408,7 @@ const loadEventAccess = async (
   const eventResult = await client.query(
     `
       SELECT event.id, event.ministry_id, event.status, event.start_time,
-        event.schedule_event_type, template.name AS template_name,
+        event.schedule_event_type, event.schedule_source_key, event.schedule_source_payload, event.title, template.name AS template_name,
         template.system_key AS template_system_key
       FROM events event
       LEFT JOIN templates template ON template.id = event.template_id
@@ -395,8 +422,10 @@ const loadEventAccess = async (
   const isMassEvent =
     ["low_mass", "high_mass"].includes(event.schedule_event_type) ||
     String(event.template_system_key || "").startsWith("mass-schedule.") ||
-    /\bmass\b/i.test(String(event.template_name || ""))
+    /\bmass\b/i.test(String(event.template_name || "")) ||
+    /\bmass\b/i.test(String(event.title || ""))
 
+  const reviewer = isMassEvent && await canReviewMasses(client, user)
   const participantResult = await client.query(
     `SELECT ministry_id FROM event_ministries WHERE event_id = $1`,
     [eventId],
@@ -427,8 +456,8 @@ const loadEventAccess = async (
     event,
     isMassEvent,
     canViewRelated,
-    canSelectMass: coordinatorAccess.canManage,
-    canOverrideLiturgicalDate: coordinatorAccess.canManage && isMassEvent,
+    canSelectMass: reviewer,
+    canOverrideLiturgicalDate: reviewer,
     canEditSacristyNotes:
       coordinatorAccess.canManage ||
       participantAccess.some((access) => access.canManage),
@@ -521,7 +550,7 @@ const updateSelection = async (
       status: 400,
     })
   }
-  if (hasMassSelection && !access.canSelectMass) {
+  if ((hasMassSelection || hasLiturgicalDate || hasCelebrationType || hasOverrideNote) && (!access.canSelectMass || context.isEmailLinkSession)) {
     throw Object.assign(
       new Error("You do not have permission to select the Mass"),
       { status: 403 },
@@ -537,7 +566,7 @@ const updateSelection = async (
   const eventDate = toDateKey(access.event.start_time)
   const currentResult = await client.query(
     `
-      SELECT selection.*, day.liturgical_date AS selected_liturgical_date
+      SELECT selection.*, day.liturgical_date::text AS selected_liturgical_date
       FROM event_ordo_selections selection
       JOIN ordo_days day ON day.id = selection.ordo_day_id
       WHERE selection.event_id = $1
@@ -559,7 +588,7 @@ const updateSelection = async (
     })
   }
   const isDateOverride = liturgicalDate !== eventDate
-  if (isDateOverride && !access.canOverrideLiturgicalDate) {
+  if (isDateOverride && hasLiturgicalDate && !access.canOverrideLiturgicalDate) {
     throw Object.assign(
       new Error("Only an authorized administrator may select another Mass date"),
       { status: 403 },
@@ -619,7 +648,7 @@ const updateSelection = async (
   }
   const sacristyNotes = hasSacristyNotes
     ? cleanText(body.sacristyNotes)
-    : current?.sacristy_notes || ""
+    : stored?.sacristy_notes || ""
   const sourceHashAtSelection = changesSelection
     ? selectedMassOption
       ? day.sourceHash
@@ -723,19 +752,60 @@ const updateSelection = async (
   }
 }
 
+const massPredicate = `(e.schedule_event_type IN ('low_mass','high_mass') OR t.system_key LIKE 'mass-schedule.%'
+                 OR lower(t.name) ~ '(^|[^a-z])mass([^a-z]|$)' OR lower(e.title) ~ '(^|[^a-z])mass([^a-z]|$)')`
+
 export const handleOrdo = async (request: Request) => {
   const client = await getPool().connect()
+  let released = false
   try {
     const context = await getIdentityContext(client, request)
     if (request.method === "GET") {
       const url = new URL(request.url)
-      const eventId = cleanText(url.searchParams.get("eventId"), 100)
-      const requestedDate = cleanText(url.searchParams.get("date"), 10)
+      if (url.searchParams.has("review")) {
+        if (context.isEmailLinkSession || !(await canReviewMasses(client,context.user))) return json({events:[]})
+        const result = await client.query(`
+          SELECT e.id,e.title,e.start_time,e.schedule_source_key,e.schedule_source_payload
+          FROM events e LEFT JOIN templates t ON t.id=e.template_id
+          LEFT JOIN event_ordo_selections s ON s.event_id=e.id
+          WHERE e.status='published' AND e.end_time>now() AND e.start_time<now()+INTERVAL '7 days'
+            AND s.selected_mass_option_id IS NULL AND COALESCE(s.celebration_type,'event_date')='event_date'
+            AND ${massPredicate}
+          ORDER BY e.start_time`)
+        client.release()
+        released = true
+        return json({events:await unmatchedMasses(result.rows)})
+      }
+      if (url.searchParams.has("reader")) {
+        client.release()
+        released = true
+        try {
+          return json(await readTexts(url.searchParams.get("date"), url.searchParams.get("lang"), url.searchParams.get("option")))
+        } catch {
+          return json({message:"Open the readings in the Ordo."},502)
+        }
+      }
+      let eventId = cleanText(url.searchParams.get("eventId"), 100)
+      if (!eventId && url.searchParams.has("current")) {
+        const current = await client.query(`
+          SELECT e.id FROM events e LEFT JOIN templates t ON t.id=e.template_id
+          WHERE e.status='published' AND e.start_time <= now() AND e.end_time > now()
+            AND ${massPredicate}
+          ORDER BY (e.schedule_source_key IS NOT NULL) DESC, e.start_time DESC LIMIT 1`)
+        eventId = current.rows[0]?.id || ""
+      }
+      const requestedDate = url.searchParams.has("current")
+        ? (eventId ? "" : toDateKey(new Date()))
+        : cleanText(url.searchParams.get("date"), 10)
       let liturgicalDate = requestedDate
       let access = null
 
       if (eventId) {
         access = await loadEventAccess(client, context.user, eventId)
+        if (context.isEmailLinkSession) {
+          access.canSelectMass = false
+          access.canOverrideLiturgicalDate = false
+        }
         if (url.searchParams.get("catalog") === "true") {
           if (!access.canOverrideLiturgicalDate) {
             return json(
@@ -768,10 +838,11 @@ export const handleOrdo = async (request: Request) => {
         if (!liturgicalDate) {
           const selectedResult = await client.query(
             `
-              SELECT day.liturgical_date
+              SELECT day.liturgical_date::text AS liturgical_date
               FROM event_ordo_selections selection
               JOIN ordo_days day ON day.id = selection.ordo_day_id
               WHERE selection.event_id = $1
+                AND (selection.selected_mass_option_id IS NOT NULL OR selection.celebration_type <> 'event_date')
               LIMIT 1
             `,
             [eventId],
@@ -789,12 +860,27 @@ export const handleOrdo = async (request: Request) => {
         url.searchParams.get("refresh") === "true" &&
         Boolean(access?.canEditSacristyNotes)
       const day = await loadOrdoDay(client, liturgicalDate, forceRefresh)
+      const event = eventId && access ? await loadSelection(client, eventId, day, access) : null
+      const schola = await client.query(`SELECT 1 FROM ministry_members mm JOIN ministries m ON m.id=mm.ministry_id
+        WHERE mm.user_id=$1 AND mm.status='active' AND m.status='active' AND m.slug='schola' LIMIT 1`,[context.user.id])
+      const manual = event?.selectedMassOptionId || (event?.celebrationType && event.celebrationType !== "event_date")
+      const automatic = access?.isMassEvent && !requestedDate && !manual
+        ? chooseMass(access.event, day.massOptions) : null
+      const chosen = event?.selectedMassOptionId || automatic?.id
+      const active = day.massOptions.find((item: any) => item.id === chosen) || event?.selectedMassOption || day.massOptions[0]
+      // A Sunday external solemnity can have its own feast date and rubrics.
+      if (active && active.id !== day.massOptions[0]?.id && !active.group && access?.isMassEvent) {
+        const catalog = await loadOrdoCatalog(liturgicalDate.slice(0,4), "").catch(() => [])
+        const dates = catalog.filter(item => item.celebration === active.label)
+        if (dates.length === 1 && dates[0].liturgicalDate !== liturgicalDate) {
+          const proper = await loadOrdoDay(client,dates[0].liturgicalDate)
+          active.rules = proper.massOptions[0]?.rules || []
+        }
+      }
       return json({
-        day,
-        event:
-          eventId && access
-            ? await loadSelection(client, eventId, day, access)
-            : null,
+        day, event: url.searchParams.has("current") ? null : event, currentMass: Boolean(eventId && url.searchParams.has("current")), canSeeChants: Boolean(schola.rowCount), profileId: context.user.id,
+        activeOption: active,
+        needsReview: Boolean(!url.searchParams.has("current") && access?.canSelectMass && !requestedDate && !manual && !automatic && day.dataSource === "sspx_ordo"),
       })
     }
 
@@ -824,6 +910,6 @@ export const handleOrdo = async (request: Request) => {
       status,
     )
   } finally {
-    client.release()
+    if (!released) client.release()
   }
 }

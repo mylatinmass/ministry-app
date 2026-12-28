@@ -77,7 +77,7 @@ const MinistryWorkspace = ({ data }) => {
   const activeAction =
     activeSection.actions.find((item) => item.id === actionId) ||
     activeSection.actions[0]
-  const isSchedule = activeSection.id === "schedule"
+  const isSchedule = activeSection.id === "schedule" && activeAction.id !== "files"
 
   React.useEffect(() => {
     const loadProfiles = () => {

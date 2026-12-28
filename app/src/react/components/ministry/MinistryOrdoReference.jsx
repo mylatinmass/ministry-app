@@ -1,3 +1,4 @@
+import { MassReader } from "./MassReader"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
 import {
@@ -98,7 +99,7 @@ const MinistryOrdoReference = ({
     const resultDate = result.event?.liturgicalDate || result.day.liturgicalDate
     setSelectedLiturgicalDate(resultDate || eventDate)
     setSelectedOptionId(
-      result.event?.selectedMassOptionId ||
+      result.event?.selectedMassOptionId || result.activeOption?.id ||
         (result.day.massOptions.length === 1
           ? result.day.massOptions[0].id
           : ""),
@@ -130,7 +131,8 @@ const MinistryOrdoReference = ({
         url.searchParams.set("eventId", eventId)
         if (dateOverride) url.searchParams.set("date", dateOverride)
       } else {
-        url.searchParams.set("date", dateOverride || eventDate)
+        if (compact && !dateOverride) url.searchParams.set("current", "1")
+        else url.searchParams.set("date", dateOverride || eventDate)
       }
       const response = await fetch(url, { headers: requestHeaders() })
       const result = await response.json()
@@ -144,7 +146,7 @@ const MinistryOrdoReference = ({
     } finally {
       setIsLoading(false)
     }
-  }, [applyReference, eventDate, eventId])
+  }, [applyReference, compact, eventDate, eventId])
 
   React.useEffect(() => {
     setMessage("")
@@ -209,7 +211,7 @@ const MinistryOrdoReference = ({
     await loadReference(date)
   }
 
-  const saveReference = async () => {
+  const saveReference = async (clear = false) => {
     if (!eventId || !reference?.event) return
     setIsSaving(true)
     setMessage("")
@@ -227,6 +229,12 @@ const MinistryOrdoReference = ({
       if (reference.event.canEditSacristyNotes) {
         body.sacristyNotes = sacristyNotes
       }
+      if (clear === true) {
+        body.selectedMassOptionId = ""
+        body.liturgicalDate = eventDate
+        body.celebrationType = "event_date"
+        body.overrideNote = ""
+      }
       const response = await fetch(
         getFunctionEndpoint("scheduling/ordo"),
         {
@@ -239,8 +247,9 @@ const MinistryOrdoReference = ({
       if (!response.ok) {
         throw new Error(result.message || "Unable to update Ordo details")
       }
-      applyReference(result)
-      setMessage(result.message)
+      await loadReference()
+      window.dispatchEvent(new Event("mass-review-changed"))
+      setMessage(clear === true ? "Automatic matching restored" : result.message)
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -270,12 +279,19 @@ const MinistryOrdoReference = ({
     )
   }
 
-  const { day } = reference
+  const active = reference.activeOption || reference.day.massOptions[0]
+  const day = !active || (!eventId && !reference.currentMass) ? reference.day : {
+    ...reference.day, celebration: active.label, vestmentColor: active.vestmentColor,
+    classLabel: active.id === reference.day.massOptions[0]?.id || active.group ? reference.day.classLabel : active.classLabel,
+  }
+  const reader = (!eventId || reference.event?.isMassEvent) && (
+    <MassReader key={[reference.profileId, eventId, day.liturgicalDate, active?.id].join("-")} reference={reference} option={active}/>
+  )
   const eventReference = reference.event
   const ordoDate = day.liturgicalDate || eventDate
   const ordoLink = (
     <a
-      href={`${ORDO_HOMEPAGE}/day/${encodeURIComponent(ordoDate)}`}
+      href={`${ORDO_HOMEPAGE}/day/${encodeURIComponent(ordoDate)}?source=civitates-foederatae${active?.id?.startsWith("sspx-") ? "&celebration="+active.id.split("-")[1] : ""}`}
       target="_blank"
       rel="noreferrer"
       className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-[#6f4f34] hover:border-[#C1A387]"
@@ -373,9 +389,7 @@ const MinistryOrdoReference = ({
       )}
     </>
   ) : null
-  const selectionRequired =
-    day.massOptions.length > 1 &&
-    !eventReference?.selectedMassOptionId
+  const selectionRequired = reference.needsReview
   const canUpdate =
     eventReference?.canSelectMass ||
     eventReference?.canEditSacristyNotes
@@ -405,6 +419,10 @@ const MinistryOrdoReference = ({
         <CalendarDaysIcon className="mt-0.5 size-5 shrink-0 text-[#896542]" />
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-gray-900">Mass being celebrated</p>
+          {selectionRequired && <p className="text-orange-900">Select the celebration and save to confirm.</p>}
+          {eventReference.canSelectMass && eventReference.selectedMassOptionId && (
+            <button type="button" className="my-2 font-semibold underline" disabled={isSaving} onClick={() => saveReference(true)}>Restore automatic matching</button>
+          )}
           <p className="mt-1 text-sm text-gray-600">
             {day.celebration} · {selectedLiturgicalDate}
           </p>
@@ -576,6 +594,7 @@ const MinistryOrdoReference = ({
             </button>
           </div>
         </div>
+        {reader}
         <button
           type="button"
           onClick={() => setShowDayDetails(true)}
@@ -628,14 +647,7 @@ const MinistryOrdoReference = ({
             </header>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5 text-sm text-gray-600">
             {massDateSelector}
-            {day.commemorations.length > 0 && (
-              <div>
-                {day.commemorations.map((commemoration) => (
-                  <p key={commemoration}>{commemoration}</p>
-                ))}
-              </div>
-            )}
-            {day.massOptions.map((option) => {
+            {eventReference?.canSelectMass && day.massOptions.map((option) => {
               const selected = selectedOptionId === option.id
               return (
                 <label
@@ -657,22 +669,11 @@ const MinistryOrdoReference = ({
                         className="mt-1"
                       />
                     )}
-                    <span>{option.instructions}</span>
+                    <span>{option.label}</span>
                   </span>
                 </label>
               )
             })}
-            {day.generalInformation.map((information) => (
-              <p key={information}>{information}</p>
-            ))}
-            {day.reminders.map((reminder) => (
-              <p key={reminder} className="text-amber-800">{reminder}</p>
-            ))}
-            {eventReference?.sourceChanged && (
-              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
-                The Ordo changed after this Mass was selected. Review the source before updating the approved selection.
-              </p>
-            )}
             {eventReference?.canEditSacristyNotes && (
               <label className="block font-semibold text-gray-700">
                 Sacristy page and setup notes
@@ -761,17 +762,11 @@ const MinistryOrdoReference = ({
         )}
       </div>
 
+      {reader}
       <div className="mt-4">{massDateSelector}</div>
 
-      {day.commemorations.length > 0 && (
-        <div className="mt-4 text-sm text-gray-600">
-          {day.commemorations.map((commemoration) => (
-            <p key={commemoration}>{commemoration}</p>
-          ))}
-        </div>
-      )}
   <div className="mt-3 space-y-3">
-          {day.massOptions.map((option) => {
+          {eventReference?.canSelectMass && day.massOptions.map((option) => {
             const selected = selectedOptionId === option.id
             return (
               <label
@@ -798,13 +793,7 @@ const MinistryOrdoReference = ({
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    {/* <p className="font-semibold text-gray-900">
-                      {option.label}
-                    </p> */}
-                    <p className="mt-1 text-sm leading-relaxed text-gray-600">
-                      {option.instructions}
-                    </p>
-                  
+                    <p className="font-semibold text-gray-900">{option.label}</p>
                     {selected &&
                       day.massOptions.length > 1 &&
                       !option.vestmentColor && (
@@ -819,53 +808,6 @@ const MinistryOrdoReference = ({
             )
           })}
         </div>
-      {day.generalInformation.length > 0 && (
-        <div className="mt-4 rounded-xl bg-gray-100 p-4 text-sm text-gray-600">
-          {day.generalInformation.map((information) => (
-            <p key={information}>{information}</p>
-          ))}
-        </div>
-      )}
-
-      {day.reminders.length > 0 && (
-        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="flex items-center gap-2 font-semibold">
-            <ExclamationTriangleIcon className="size-5" />
-            Ordo reminder
-          </p>
-          {day.reminders.map((reminder) => (
-            <p key={reminder} className="mt-1">
-              {reminder}
-            </p>
-          ))}
-        </div>
-      )}
-
-
-      
-
-      {eventReference?.sourceChanged && (
-        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-semibold">
-            The 1962 Ordo changed after this Mass was selected.
-          </p>
-          {eventReference.selectedMassOption && (
-            <>
-              <p className="mt-2 font-semibold">
-                Approved selection:{" "}
-                {eventReference.selectedMassOption.label}
-              </p>
-              <p className="mt-1">
-                {eventReference.selectedMassOption.instructions}
-              </p>
-            </>
-          )}
-          <p className="mt-2">
-            Review the source before changing the approved selection.
-          </p>
-        </div>
-      )}
-
       {eventReference?.canEditSacristyNotes && (
         <label className="mt-5 block text-sm font-semibold text-gray-700">
           Sacristy page and setup notes

@@ -7127,7 +7127,8 @@ export const updateEvent = async (
         toChapelDateKey(occurrenceStart)
       ) {
         await client.query(
-          `DELETE FROM event_ordo_selections WHERE event_id = $1`,
+          `DELETE FROM event_ordo_selections WHERE event_id = $1
+            AND selected_mass_option_id IS NULL AND celebration_type = 'event_date' AND sacristy_notes IS NULL`,
           [affectedEvent.id],
         )
       }
@@ -7218,7 +7219,8 @@ export const updateEvent = async (
   const nextOrdoDate = toChapelDateKey(start)
   if (previousOrdoDate !== nextOrdoDate) {
     const previousSelection = await client.query(
-      `DELETE FROM event_ordo_selections WHERE event_id = $1 RETURNING *`,
+      `DELETE FROM event_ordo_selections WHERE event_id = $1
+            AND selected_mass_option_id IS NULL AND celebration_type = 'event_date' AND sacristy_notes IS NULL RETURNING *`,
       [eventId],
     )
     if (previousSelection.rowCount) {

@@ -39,6 +39,7 @@ import MinistryAvailability from "./MinistryAvailability"
 import MinistryEventAgenda from "./MinistryEventAgenda"
 import MinistryEventDetails from "./MinistryEventDetails"
 import MinistryHomeCalendar from "./MinistryHomeCalendar"
+import { MassReviewAlerts } from "./MassReader"
 import MinistryOrdoReference from "./MinistryOrdoReference"
 import MinistryProfile from "./MinistryProfile"
 import { applyMinistryTheme } from "../../utils/ministryTheme"
@@ -1098,6 +1099,7 @@ const MinistryHomeWorkspace = ({ data }) => {
               Schedule for {currentUser?.firstName || "this profile"}
             </p>
           </section>
+          <MassReviewAlerts onSelect={setSelectedEvent} />
           <MinistryOrdoReference compact startTime={today.toISOString()} />
         </div>
         <section>

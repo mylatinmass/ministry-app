@@ -31,7 +31,7 @@ const listPendingAccessRequests = async (client, user, { countOnly = false } = {
             )
         ) ELSE 0 END
       )::INT AS count` : `
-        request.id, COALESCE(account.first_name, request.first_name) AS first_name,
+        request.id, request.updated_at::TEXT AS revision, COALESCE(account.first_name, request.first_name) AS first_name,
         COALESCE(account.last_name, request.last_name) AS last_name, request.created_at,
         request.email, account.id AS existing_user_id,
         request.source_ministry_id, requested_ministry.name AS requested_ministry_name,

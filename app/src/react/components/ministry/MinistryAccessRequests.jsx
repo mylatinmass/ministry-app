@@ -1,3 +1,4 @@
+import TransferRequest from "./TransferRequest"
 import RejectRequest from "./RejectRequest"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
@@ -45,7 +46,7 @@ export const PendingAccessBadge = ({ count }) => count > 0 && (
   </span>
 )
 
-const AccessRequestRow = ({ request, pending, onReview }) => {
+const AccessRequestRow = ({ request, ministries, pending, onReview }) => {
   const [ministryId, setMinistryId] = React.useState(() =>
     request.ministries.some((ministry) => ministry.id === request.ministryId)
       ? request.ministryId
@@ -63,6 +64,8 @@ const AccessRequestRow = ({ request, pending, onReview }) => {
           </select>
         )}
         <button type="button" disabled={pending || !ministryId} className="rounded-lg bg-[#896542] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" onClick={() => onReview(request.id, "approve_access_request", ministryId)}>{request.hasExistingAccount ? "Approve membership" : "Approve and send invitation"}</button>
+        <TransferRequest ministries={ministries} currentId={request.fixedMinistry ? request.ministryId : undefined}
+          disabled={pending} onTransfer={id => onReview(request.id, "transfer_access_request", id)} />
         <RejectRequest name={`${request.firstName} ${request.lastName}`} disabled={pending} onReject={reason => onReview(request.id, "decline_access_request", undefined, reason)} />
       </div>
     </article>
@@ -70,6 +73,7 @@ const AccessRequestRow = ({ request, pending, onReview }) => {
 }
 
 export default function MinistryAccessRequests({ count }) {
+  const [ministries, setMinistries] = React.useState([])
   const [requests, setRequests] = React.useState([])
   const [pendingId, setPendingId] = React.useState(null)
   const [error, setError] = React.useState("")
@@ -77,7 +81,7 @@ export default function MinistryAccessRequests({ count }) {
   React.useEffect(() => {
     let cancelled = false
     fetchRequests("true").then((result) => {
-      if (!cancelled) setRequests(result.requests)
+      if (!cancelled) { setRequests(result.requests); setMinistries(result.transferMinistries || []) }
     }).catch((error) => {
       if (!cancelled) setError(error.message)
     })
@@ -91,7 +95,7 @@ export default function MinistryAccessRequests({ count }) {
     try {
       const result = await fetchRequests("", {
         method: "PATCH",
-        body: JSON.stringify({ requestId, action, ministryId, reason }),
+        body: JSON.stringify({ requestId, action, ministryId, reason, revision: requests.find(item => item.id === requestId)?.revision }),
       })
       setRequests((current) => current.filter((request) => request.id !== requestId))
       setMessage(result.message)
@@ -110,7 +114,7 @@ export default function MinistryAccessRequests({ count }) {
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {message && <p role="status" className="text-sm text-green-800">{message}</p>}
       {requests.map((request) => (
-        <AccessRequestRow key={request.id} request={request} pending={Boolean(pendingId)} onReview={review} />
+        <AccessRequestRow ministries={ministries} key={request.id + request.revision} request={request} pending={Boolean(pendingId)} onReview={review} />
       ))}
     </section>
   )

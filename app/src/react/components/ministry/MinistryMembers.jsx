@@ -1,3 +1,4 @@
+import TransferRequest from "./TransferRequest"
 import RejectRequest from "./RejectRequest"
 import useSwipeBack from "../../hooks/useSwipeBack"
 import MemberSort, { sortMembers } from "./MemberSort"
@@ -257,7 +258,7 @@ const MinistryMembers = ({ data, activeAction }) => {
         return true
       }
       await loadMembers()
-      if (["approve_access_request", "decline_access_request"].includes(membershipChange.action)) {
+      if (["approve_access_request", "decline_access_request", "transfer_access_request"].includes(membershipChange.action)) {
         window.dispatchEvent(new Event("ministry-events-updated"))
       }
       return true
@@ -1195,11 +1196,13 @@ const MinistryMembers = ({ data, activeAction }) => {
                   {memberData.accessRequests?.length ? memberData.accessRequests.map((request) => (
                     <article key={request.id} className="rounded-xl border border-[#e6ddd4] bg-[#faf8f5] p-4">
                       <p className="font-semibold text-gray-900">{request.firstName} {request.lastName}</p>
-                      {request.ministryName && <p className="mt-1 text-sm text-gray-600">{request.ministryName} request link</p>}
+                      {request.ministryName && <p className="mt-1 text-sm text-gray-600">{request.ministryName}</p>}
                       {request.eventTitle && <p className="mt-1 text-sm text-gray-600">{request.eventTitle}</p>}
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <button type="button" onClick={() => updateMembership({ action: "approve_access_request", requestId: request.id })} className="rounded-lg bg-[#896542] px-3 py-2 text-xs font-semibold text-white">{request.hasExistingAccount ? "Approve membership" : "Approve and send invitation"}</button>
-                        <RejectRequest name={`${request.firstName} ${request.lastName}`} onReject={reason => updateMembership({ action: "decline_access_request", requestId: request.id, reason })} />
+                        <button type="button" onClick={() => updateMembership({ action: "approve_access_request", requestId: request.id, revision: request.revision })} className="rounded-lg bg-[#896542] px-3 py-2 text-xs font-semibold text-white">{request.hasExistingAccount ? "Approve membership" : "Approve and send invitation"}</button>
+                        <TransferRequest ministries={memberData.transferMinistries} currentId={data.ministry.id}
+                          onTransfer={ministryId => updateMembership({ action: "transfer_access_request", requestId: request.id, revision: request.revision, ministryId })} />
+                        <RejectRequest name={`${request.firstName} ${request.lastName}`} onReject={reason => updateMembership({ action: "decline_access_request", requestId: request.id, revision: request.revision, reason })} />
                       </div>
                     </article>
                   )) : (

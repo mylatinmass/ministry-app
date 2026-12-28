@@ -66,6 +66,9 @@ const getManagedMinistries = async (client, user) => {
   return result.rows
 }
 
+const transferDestinations = async client =>
+  (await client.query("SELECT id, name FROM ministries WHERE status = 'active' ORDER BY name")).rows
+
 const canManageMinistry = (managedMinistries, ministryId) =>
   managedMinistries.some((ministry) => ministry.id === ministryId)
 
@@ -620,10 +623,12 @@ const listMembers = async (client, user, ministryId, canAddExisting = false) => 
         .join(" "),
       requestedAt: request.requested_at,
     })),
+    transferMinistries: accessRequestsResult.rows.length ? await transferDestinations(client) : [],
     accessRequests: accessRequestsResult.rows.map((request) => ({
       id: request.id,
       firstName: request.first_name,
       lastName: request.last_name,
+      revision: request.revision,
       requestedAt: request.created_at,
       eventTitle: request.event_title || null,
       ministryName: request.requested_ministry_name || null,
@@ -1930,7 +1935,7 @@ const updateMembership = async (
     }
   }
 
-  if (["approve_access_request", "decline_access_request"].includes(action)) {
+  if (["approve_access_request", "decline_access_request", "transfer_access_request"].includes(action)) {
     const requestId = body.requestId?.toString()
     if (!requestId) {
       return jsonResponse(400, { message: "Access request is required" })
@@ -1939,6 +1944,43 @@ const updateMembership = async (
       .find((request) => request.id === requestId)
     if (!accessRequest) {
       return jsonResponse(404, { message: "Access request not found" })
+    }
+
+    const stale = "This request changed. Refresh the list before reviewing it."
+    if (body.revision !== accessRequest.revision) return jsonResponse(409, { message: stale })
+    if (action === "transfer_access_request") {
+      const destination = (await transferDestinations(client)).find(item => item.id === ministryId)
+      if (!destination || ministryId === accessRequest.source_ministry_id) {
+        return jsonResponse(400, { message: "Choose a different active ministry." })
+      }
+      await client.query("BEGIN")
+      try {
+        // Detach the event so its other reviewers no longer have access.
+        const changed = await client.query(
+          `UPDATE ministry_access_requests
+           SET source_ministry_id = $2, source_event_id = NULL, updated_at = now()
+           WHERE id = $1 AND status = 'pending' AND updated_at::TEXT = $3
+             AND EXISTS (SELECT 1 FROM ministries WHERE id = $2 AND status = 'active')
+           RETURNING id`,
+          [requestId, ministryId, accessRequest.revision]
+        )
+        if (!changed.rowCount) {
+          await client.query("ROLLBACK")
+          return jsonResponse(409, { message: stale })
+        }
+        await writeLevelAudit(client, {
+          actor, user, action: "ministry_access_request.transferred",
+          entityType: "ministry_access_request", entityId: requestId, ministryId,
+          beforeData: { ministryId: accessRequest.source_ministry_id, eventId: accessRequest.event_id },
+          afterData: { ministryId, status: "pending" },
+        })
+        await client.query("COMMIT")
+      } catch (error) {
+        await client.query("ROLLBACK")
+        if (error.code === "23505") return jsonResponse(409, { message: "This person already has a pending request there." })
+        throw error
+      }
+      return jsonResponse(200, { success: true, message: "Transferred to " + destination.name + " for review." })
     }
 
     const eventMinistries = accessRequest.event_ministry_ids || []
@@ -1967,10 +2009,10 @@ const updateMembership = async (
               assigned_ministry_id = CASE WHEN $2 = 'approved' THEN $4::UUID ELSE NULL END,
               reviewed_at = now(),
               updated_at = now()
-          WHERE id = $1 AND status = 'pending'
+          WHERE id = $1 AND status = 'pending' AND updated_at::TEXT = $5
           RETURNING id
         `,
-        [requestId, nextStatus, actor.id, approvalMinistryId || null]
+        [requestId, nextStatus, actor.id, approvalMinistryId || null, accessRequest.revision]
       )
       if (!updateResult.rowCount) {
         throw Object.assign(new Error("This access request was already reviewed"), { status: 409 })
@@ -2849,8 +2891,8 @@ const handler = async (event) => {
         const requests = await listPendingAccessRequests(client, user)
         if (!requests.length) return jsonResponse(200, { requests: [] })
         const managed = await getManagedMinistries(client, user)
-        return jsonResponse(200, { requests: requests.map((request) => ({
-          id: request.id, firstName: request.first_name, lastName: request.last_name,
+        return jsonResponse(200, { transferMinistries: await transferDestinations(client), requests: requests.map((request) => ({
+          id: request.id, revision: request.revision, firstName: request.first_name, lastName: request.last_name,
           eventTitle: request.event_title, eventId: request.event_id,
           ministryId: request.source_ministry_id || request.ministry_id,
           ministryName: request.requested_ministry_name,

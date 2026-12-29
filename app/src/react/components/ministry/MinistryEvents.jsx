@@ -1479,6 +1479,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
             </>}
             <fieldset className="min-w-0 sm:col-span-2">
               <legend className="text-sm font-semibold text-gray-700">RSVP deadline</legend>
+              <p className="mt-1 text-sm text-gray-600">For expected attendance, leave this blank to include available members automatically. Set a deadline to ask for an RSVP.</p>
               {relativeDeadline ? (
                 <>
                   <div className="mt-2 flex flex-wrap items-end gap-3">
@@ -1905,7 +1906,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
                 <span>
                   <span className="block font-semibold">Call the source event roster to attend</span>
                   <span className="mt-1 block text-xs text-gray-500">
-                    Everyone assigned to the original event will be expected at each copy when available. They can choose Can’t attend.
+                    Everyone assigned to the original event will be expected at each copy when available. Set an RSVP deadline to request replies.
                   </span>
                 </span>
               </label>

@@ -51,6 +51,25 @@ const eligibleAttendanceMembers = `
     AND event.start_time > now()
     AND responsibility.status = 'open'
     AND (${isAttendanceCall})
+    AND (event.confirmation_deadline_at IS NOT NULL OR (
+      NOT EXISTS (
+        SELECT 1 FROM availability_blocks block
+        WHERE block.user_id = member.id AND block.status = 'active'
+          AND (block.ministry_id IS NULL OR block.ministry_id = membership.ministry_id)
+          AND (event.start_time AT TIME ZONE 'America/New_York')::date
+            BETWEEN block.start_date AND block.end_date
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM responsibility_assignments other
+        JOIN events scheduled ON scheduled.id = other.event_id
+        JOIN event_responsibilities duty ON duty.id = other.responsibility_id
+        WHERE other.user_id = member.id AND scheduled.id <> event.id
+          AND other.status IN ('interested','pending','assigned','confirmed','change_requested')
+          AND scheduled.status NOT IN ('cancelled','archived')
+          AND scheduled.start_time + COALESCE(duty.relative_start_minutes, 0) * INTERVAL '1 minute' < event.end_time
+          AND scheduled.end_time > event.start_time
+      )
+    ))
   GROUP BY event.id, responsibility.id, member.id, event.created_by
 `
 
@@ -130,7 +149,8 @@ export const loadAttendanceCallRecipients = (
       AND ($1::UUID IS NOT NULL OR eligible.joined_at >= COALESCE(event.published_at, event.created_at))
       AND NOT EXISTS (
         SELECT 1 FROM ministry_alerts alert
-        WHERE alert.dedupe_key = concat('attendance-call:', recipient.id, ':', event.id)
+        WHERE alert.dedupe_key = concat('attendance-call:', recipient.id, ':', event.id,
+          CASE WHEN event.confirmation_deadline_at IS NULL THEN ':expected' ELSE '' END)
       )
     ORDER BY event.start_time, recipient.id
   `,

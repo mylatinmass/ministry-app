@@ -1779,7 +1779,7 @@ export const syncAllAvailableMemberAssignments = async (
 ) => {
   const eventResult = await client.query(
     `SELECT event.id, event.ministry_id, event.title, event.start_time,
-      event.end_time, event.status, event.recurrence_group_id,
+      event.end_time, event.status, event.recurrence_group_id, event.confirmation_deadline_at,
       event.source_event_id, ministry.slug AS ministry_slug
      FROM events event
      JOIN ministries ministry ON ministry.id = event.ministry_id
@@ -2088,7 +2088,9 @@ export const syncAllAvailableMemberAssignments = async (
           recipient.subject_user_id,
           recipient.recipient_user_id,
           `Expected attendance: ${event.title}`,
-          event.recurrence_group_id
+          !event.confirmation_deadline_at
+            ? "Attendance is expected when available. No RSVP needed. Update your availability if your plans change."
+            : event.recurrence_group_id
             ? `You are expected at ${occurrenceCount} currently available occurrences in this series. Use Can’t attend on any date you cannot make.`
             : "You are expected at this event. Use Can’t attend if you cannot make it.",
           event.id,
@@ -3192,6 +3194,7 @@ const loadEventDetails = async (
         assignment.signup_source === "member_signup" && !assignment.replaces_assignment_id &&
         isMemberSignupPosition(responsibility) && ["interested", "confirmed"].includes(assignment.status),
       canConfirm:
+        (Boolean(event.confirmation_deadline_at) || !EXPECTED_ATTENDANCE_MODES.includes(responsibility.assignment_mode)) &&
         assignment.user_id === context.user.id &&
         ["pending", "assigned"].includes(assignment.status) &&
         event.status === "published" &&
@@ -3635,10 +3638,11 @@ const confirmMyEventAssignments = async (
        AND NOT EXISTS (
          SELECT 1 FROM event_responsibilities task
          WHERE task.id = responsibility_assignments.responsibility_id
-           AND task.approval_required AND responsibility_assignments.signup_source = 'member_signup'
+           AND ((task.approval_required AND responsibility_assignments.signup_source = 'member_signup')
+             OR (task.assignment_mode = ANY($4::text[]) AND NOT $5::boolean))
        )
      RETURNING id`,
-    [event.id, context.user.id, assignmentIds ?? null],
+    [event.id, context.user.id, assignmentIds ?? null, EXPECTED_ATTENDANCE_MODES, Boolean(event.confirmation_deadline_at)],
   )
   if (!confirmed.rowCount) {
     throw Object.assign(new Error("There are no unconfirmed assignments for this event"), {
@@ -6239,6 +6243,7 @@ export const updateEvent = async (
         `UPDATE events SET confirmation_deadline_at = $2, version = version + 1, updated_at = now() WHERE id = $1`,
         [event.id, confirmationDeadline],
       )
+      await syncAttendanceCallRosters(client, event.id)
       await writeSchedulingAudit(client, context, {
         action: "event.rsvp_deadline_updated",
         entityType: "event",

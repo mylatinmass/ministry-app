@@ -412,11 +412,14 @@ const handler = async (event) => {
             ra.status,
             er.name AS responsibility_name,
             er.relative_start_minutes,
-            (ra.status IN ('pending', 'assigned') AND er.status <> 'cancelled' AND NOT EXISTS (
+            (ra.status IN ('pending', 'assigned') AND er.status <> 'cancelled'
+              AND (er.assignment_mode = 'standard' OR scheduled.confirmation_deadline_at IS NOT NULL)
+              AND NOT EXISTS (
               SELECT 1 FROM assignment_change_requests request
               WHERE request.assignment_id = ra.id AND request.request_type = 'substitute'
             )) AS needs_response
           FROM responsibility_assignments ra
+          JOIN events scheduled ON scheduled.id = ra.event_id
           JOIN event_responsibilities er ON er.id = ra.responsibility_id
           JOIN ministry_accounts u ON u.id = ra.user_id
           WHERE (

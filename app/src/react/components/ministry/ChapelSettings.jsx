@@ -1,3 +1,4 @@
+import MinistryTemplates from "./MinistryTemplates"
 import useSwipeBack from "../../hooks/useSwipeBack"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
 import * as React from "react"
@@ -158,6 +159,7 @@ const Field = ({ field, value, templates, disabled, onChange }) => {
 const ChapelSettings = ({ user, ministries }) => {
   const [data, setData] = React.useState(null)
   const [settings, setSettings] = React.useState(null)
+  const [templateAction, setTemplateAction] = React.useState(null)
   const [recurringAction, setRecurringAction] = React.useState(null)
   const [series, setSeries] = React.useState(null)
   const [seriesError, setSeriesError] = React.useState("")
@@ -273,6 +275,19 @@ const ChapelSettings = ({ user, ministries }) => {
         {errorMessage || "Loading chapel settings..."}
       </div>
     )
+  }
+
+  if (templateAction && ministries.length) {
+    return <div className="space-y-5">
+      <button type="button" className="font-semibold text-[#795535]" onClick={() => setTemplateAction(null)}>← Chapel settings</button>
+      <h2 className="century-font text-3xl">Chapel templates</h2>
+      <div className="flex flex-wrap gap-2">
+        {[["new-template", "Create or edit"], ["duplicate", "Duplicate"], ["archive", "Archive, restore or delete"]].map(([id, label]) =>
+          <button key={id} type="button" aria-pressed={templateAction === id} onClick={() => setTemplateAction(id)}
+            className="rounded-lg border px-3 py-2 text-sm font-semibold aria-pressed:bg-[#896542] aria-pressed:text-white">{label}</button>)}
+      </div>
+      <MinistryTemplates chapel data={{ ministry: ministries[0] }} activeAction={{ id: templateAction }} />
+    </div>
   }
 
   if (recurringAction && ministries.length) {
@@ -468,6 +483,15 @@ const ChapelSettings = ({ user, ministries }) => {
             </article>
           ))}
         </div>
+      </section>
+
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <div>
+          <h3 className="century-font text-2xl text-gray-950">Chapel templates</h3>
+          <p className="mt-1 text-sm text-gray-500">Create shared event templates and choose participating ministries.</p>
+        </div>
+        <button type="button" disabled={!ministries.length} onClick={() => setTemplateAction("new-template")}
+          className="rounded-lg bg-[#896542] px-4 py-2 font-semibold text-white disabled:opacity-50">Manage templates</button>
       </section>
 
       <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">

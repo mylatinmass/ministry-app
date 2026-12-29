@@ -58,7 +58,7 @@ const requestHeaders = () => ({
   )}`,
 })
 
-const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
+const MinistryTemplates = ({ data, activeAction, onTemplateCreated, chapel = false }) => {
   const [library, setLibrary] = React.useState({
     templates: [],
     ministries: [],
@@ -83,8 +83,9 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
       window.location.origin,
     )
     url.searchParams.set("ministryId", data.ministry.id)
+    if (chapel) url.searchParams.set("scope", "chapel")
     return url.toString()
-  }, [data.ministry.id])
+  }, [data.ministry.id, chapel])
 
   const loadTemplates = React.useCallback(async () => {
     if (!endpoint) return
@@ -273,7 +274,7 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
     setErrorMessage("")
     try {
       const response = await fetch(
-        getFunctionEndpoint("scheduling/templates"),
+        endpoint,
         {
           method: form.templateId ? "PATCH" : "POST",
           headers: requestHeaders(),
@@ -400,7 +401,7 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
     setIsSaving(true)
     try {
       const response = await fetch(
-        getFunctionEndpoint("scheduling/templates"),
+        endpoint,
         {
           method: "POST",
           headers: requestHeaders(),
@@ -428,7 +429,7 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
     setErrorMessage("")
     try {
       const response = await fetch(
-        getFunctionEndpoint("scheduling/templates"),
+        endpoint,
         {
           method: "POST",
           headers: requestHeaders(),
@@ -460,7 +461,7 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
     setErrorMessage("")
     try {
       const response = await fetch(
-        getFunctionEndpoint("scheduling/templates"),
+        endpoint,
         {
           method: "PATCH",
           headers: requestHeaders(),
@@ -586,7 +587,7 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
 
       {actionIsLibrary ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {library.templates.map((template) => (
+          {library.templates.filter(template => template.canEditTemplate).map((template) => (
             <article
               key={template.id}
               className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm"
@@ -655,7 +656,7 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#896542]">
                     {editingMinistryId
                       ? "Ministry-managed section"
-                      : "Master event template"}
+                      : chapel ? "Chapel template" : "Ministry template"}
                   </p>
                   <h3 className="mt-2 century-font text-2xl text-gray-900">
                     {editingMinistryId
@@ -729,15 +730,34 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
               </label>
             </section>
 
-            {!editingMinistryId && (
+            {chapel && !editingMinistryId && (
             <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
               <h3 className="century-font text-2xl text-gray-900">
                 Participating ministries
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-gray-500">
-                Applying this template creates one event and connects every
-                selected ministry.
+                {form.templateId
+                  ? "Select additional ministries below and save to share this template. Each ministry can then manage its own section."
+                  : "Applying this template creates one event and connects every selected ministry."}
               </p>
+              {!form.templateId && (
+                <label className="mt-4 block text-sm font-semibold">Coordinating ministry
+                  <select className="mt-1 block w-full rounded-lg border border-gray-200 p-3"
+                    value={form.coordinatorMinistryId}
+                    onChange={event => {
+                      const id = event.target.value
+                      if (form.ministries.length === 1 && !form.responsibilities.length &&
+                          !form.ministries[0].instructions && !form.ministries[0].groupIds?.length) {
+                        setForm(current => ({ ...current, coordinatorMinistryId: id, ministries: initialForm(id).ministries }))
+                        return
+                      }
+                      if (!form.ministries.some(block => block.ministryId === id)) toggleMinistry(id)
+                      updateField("coordinatorMinistryId", id)
+                    }}>
+                    {library.ministries.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                </label>
+              )}
               <div className="mt-5 grid gap-2 sm:grid-cols-2">
                 {library.ministries.map((ministry) => {
                   const selected = form.ministries.some(
@@ -780,7 +800,7 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
               )
               .map((block) => {
                 return <MinistryBlock key={block.ministryId} {...{
-                  block, form, library, ministryName, editingMinistryId, levelErrors, updateBlock,
+                  block, form, library, ministryName, editingMinistryId: editingMinistryId || (!chapel && data.ministry.id), levelErrors, updateBlock,
                   addResponsibility, updateResponsibility, removeResponsibility, changeResponsibilityMinistry,
                 }} />
             })}
@@ -805,6 +825,10 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
             <h3 className="mb-3 century-font text-xl text-gray-900">
               Existing templates
             </h3>
+            <p className="mb-3 text-sm text-gray-600">
+              {chapel ? "Choose any existing template to add participating ministries."
+                : "Manage shared templates and add participating ministries in Chapel Settings → Chapel templates."}
+            </p>
             <div className="space-y-3">
               {library.templates
                 .filter((template) => template.status !== "archived")
@@ -823,7 +847,8 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated }) => {
                           {template.name}
                         </p>
                         <p className="mt-1 text-xs leading-relaxed text-gray-500">
-                          {template.ministries.length} ministries ·{" "}
+                          {template.chapelManaged ? "Chapel · " : ""}
+                          {template.ministries.length} {template.ministries.length === 1 ? "ministry" : "ministries"} ·{" "}
                           {template.responsibilityCount} responsibilities · v
                           {template.version}
                         </p>

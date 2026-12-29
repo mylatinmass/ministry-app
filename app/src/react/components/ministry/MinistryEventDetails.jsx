@@ -445,6 +445,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
         ? { ...current, confirmation_deadline_at: result.confirmationDeadline }
         : current)
       setRsvpDeadlineDraft(null)
+      await loadDetails()
       setMessage(result.message)
       window.dispatchEvent(new Event("ministry-events-updated"))
     } catch (error) {
@@ -1270,7 +1271,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   )
   const showSignupView = !hasAttendanceRoster && !(isEditingResponsibilities && eventCanChange)
   const responseAssignments = currentUserAssignments.filter(({ responsibility, isMemberSlotSignup, isOwnPublicSignup }) =>
-    activeResponsibilities.includes(responsibility) && !isMemberSlotSignup && !isOwnPublicSignup,
+    activeResponsibilities.includes(responsibility) &&
+      (rsvpDeadline || !isExpectedAttendanceMode(responsibility.assignmentMode)) && !isMemberSlotSignup && !isOwnPublicSignup,
   )
 
   const publishDraft = async () => {
@@ -1780,7 +1782,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                       <PencilSquareIcon className="size-4" /> Edit deadline
                     </button>
                   )}
-                  {canForceRsvpReminder && (
+                  {canForceRsvpReminder && (rsvpDeadline || activeResponsibilities.some(item => !isExpectedAttendanceMode(item.assignmentMode))) && (
                     <button type="button" onClick={forceRsvpReminder}
                       disabled={isQueueingRsvpReminder || rsvpReminderQueuedToday}
                       className="inline-flex items-center gap-1 rounded-lg border border-[#d5c2af] px-2 py-1 font-semibold text-[#6f4f34] hover:bg-[#fbf8f4] disabled:opacity-60">
@@ -2790,6 +2792,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                           className="size-5 shrink-0 text-amber-500"
                                           aria-label="Substitute requested"
                                         />
+                                      ) : isAttendanceRoster && !rsvpDeadline ? (
+                                        <span className="text-xs font-semibold text-[#795535]">Expected</span>
                                       ) : (
                                         <CheckCircleIcon
                                           className={`size-5 shrink-0 ${

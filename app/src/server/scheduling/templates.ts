@@ -5,7 +5,6 @@ import { getPool } from "../database"
 import { json } from "../request"
 import {
   getIdentityContext,
-  getMinistryAccess,
   requireMinistryAccess,
   writeSchedulingAudit,
 } from "./authorization"
@@ -269,12 +268,17 @@ const loadAvailableLevels = async (client: PoolClient) => {
   }))
 }
 
-const loadTemplates = async (client: PoolClient, ministryId: string) => {
+// Keep imported Mass templates chapel-managed even when renamed or reduced to one ministry.
+const isChapelMass = (name: unknown, key?: string) =>
+  ["mass-schedule.low-mass", "mass-schedule.high-mass", "mass-schedule.sung-mass"].includes(key || "") ||
+  /^(low|high|sung)[\s-]+mass$/i.test(cleanText(name, 250))
+
+const loadTemplates = async (client: PoolClient, ministryId: string | null) => {
   const supportsGroups = await hasTemplateGroupSchema(client)
   const templateResult = await client.query(
     `
       SELECT
-        template.id,
+        template.id, template.system_key,
         template.ministry_id AS coordinator_ministry_id,
         coordinator.name AS coordinator_ministry_name,
         template.name,
@@ -286,7 +290,7 @@ const loadTemplates = async (client: PoolClient, ministryId: string) => {
         template.updated_at
       FROM templates template
       JOIN ministries coordinator ON coordinator.id = template.ministry_id
-      WHERE template.ministry_id = $1
+      WHERE $1::UUID IS NULL OR template.ministry_id = $1
          OR EXISTS (
            SELECT 1
            FROM template_ministries block
@@ -448,6 +452,7 @@ const loadTemplates = async (client: PoolClient, ministryId: string) => {
     }
     return {
       id: template.id,
+      chapelMass: isChapelMass(template.name, template.system_key),
       coordinatorMinistryId: template.coordinator_ministry_id,
       coordinatorMinistryName: template.coordinator_ministry_name,
       name: template.name,
@@ -1443,15 +1448,39 @@ export const handleTemplates = async (request: Request) => {
     const ministryId =
       url.searchParams.get("ministryId") || body?.coordinatorMinistryId
 
+    const chapel = url.searchParams.get("scope") === "chapel"
+    const isGlobalAdmin = ["owner", "super_admin"].includes(context.user.global_role)
+    if (chapel && !isGlobalAdmin) return json({ message: "Chapel administrator access required" }, 403)
+
+    // Ministry editors can update their own block, never the shared definition.
+    const guardDefinition = async (templateId?: string) => {
+      if (chapel) return
+      if (isChapelMass(body.name)) {
+        throw Object.assign(new Error("Create or manage Mass templates in Chapel Settings → Chapel templates"), { status: 403 })
+      }
+      if ((normalizeTemplateInput(body).ministries?.length ?? 0) > 1) {
+        throw Object.assign(new Error("Manage participating ministries in Chapel Settings"), { status: 403 })
+      }
+      if (!templateId) return
+      const locked = await client.query("SELECT ministry_id, name, system_key FROM templates WHERE id = $1 FOR UPDATE", [templateId])
+      const coordinator = locked.rows[0]?.ministry_id
+      if (!coordinator) throw Object.assign(new Error("Template not found"), { status: 404 })
+      if (isChapelMass(locked.rows[0].name, locked.rows[0].system_key) ||
+          (body.coordinatorMinistryId && body.coordinatorMinistryId !== coordinator) ||
+          (await client.query("SELECT 1 FROM template_ministries WHERE template_id = $1 AND ministry_id <> $2 LIMIT 1",
+            [templateId, coordinator])).rowCount) {
+        throw Object.assign(new Error("Manage shared templates in Chapel Settings"), { status: 403 })
+      }
+    }
+
     if (request.method === "GET") {
       if (!ministryId) return json({ message: "Ministry is required" }, 400)
       await requireMinistryAccess(client, context.user, ministryId, true)
       const [loadedTemplates, ministries, levels] = await Promise.all([
-        loadTemplates(client, ministryId),
+        loadTemplates(client, chapel ? null : ministryId),
         loadAvailableMinistries(client),
         loadAvailableLevels(client),
       ])
-      const isGlobalAdmin = ["owner", "super_admin"].includes(context.user.global_role)
       const managedIds = isGlobalAdmin ? null : new Set(
         (await client.query(
           `SELECT ministry_id FROM ministry_members WHERE user_id = $1
@@ -1459,37 +1488,15 @@ export const handleTemplates = async (request: Request) => {
           [context.user.id],
         )).rows.map((row) => row.ministry_id),
       )
-      const templates = await Promise.all(
-        loadedTemplates.map(async (template) => {
-          const coordinatorAccess = await getMinistryAccess(
-            client,
-            context.user,
-            template.coordinatorMinistryId,
-          )
-          const blockAccess = await Promise.all(
-            template.ministries.map(async (block: any) => ({
-              ministryId: block.ministryId,
-              canManage: (
-                await getMinistryAccess(
-                  client,
-                  context.user,
-                  block.ministryId,
-                )
-              ).canManage,
-            })),
-          )
-          const editableMinistryIds = blockAccess
-            .filter((access) => access.canManage)
-            .map((access) => access.ministryId)
-          return {
-            ...template,
-            canEditTemplate: coordinatorAccess.canManage,
-            editableMinistryIds,
-            canEdit:
-              coordinatorAccess.canManage || editableMinistryIds.length > 0,
-          }
-        }),
-      )
+      const templates = loadedTemplates.map((template) => {
+        const shared = template.chapelMass || template.ministries.some(block => block.ministryId !== template.coordinatorMinistryId)
+        const canEditTemplate = chapel || (!shared && template.coordinatorMinistryId === ministryId)
+        const editableMinistryIds = template.ministries
+          .filter(block => chapel || block.ministryId === ministryId)
+          .map(block => block.ministryId)
+        return { ...template, chapelManaged: shared, canEditTemplate, editableMinistryIds,
+          canEdit: canEditTemplate || (template.status === "active" && editableMinistryIds.length > 0) }
+      })
       return json({
         templates, ministries, levels, canManage: true,
         manageableMinistries: ministries.filter((ministry) => !managedIds || managedIds.has(ministry.id)),
@@ -1508,6 +1515,7 @@ export const handleTemplates = async (request: Request) => {
           }
           const { input, ministryScope } =
             normalizeTemplateUpdateProposal(body)
+          if (!ministryScope) await guardDefinition(templateId)
           const template = await client.query(
             `SELECT ministry_id FROM templates WHERE id = $1`,
             [templateId],
@@ -1533,6 +1541,7 @@ export const handleTemplates = async (request: Request) => {
           await client.query("COMMIT")
           return json(impact)
         }
+        await guardDefinition()
         const input = normalizeTemplateInput(body)
         if (body.action === "duplicate") {
           input.name = cleanText(body.name, 250) || `${input.name} Copy`
@@ -1555,6 +1564,7 @@ export const handleTemplates = async (request: Request) => {
       await client.query("BEGIN")
       try {
         let propagation: any = null
+        if (body.action !== "update_ministry_block") await guardDefinition(templateId)
         if (body.action === "delete_template") {
           await deleteTemplate(client, context, templateId)
         } else if (body.action === "set_status") {

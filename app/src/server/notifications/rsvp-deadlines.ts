@@ -28,6 +28,7 @@ const pendingAssignments = `
     AND event.start_time > now()
     AND responsibility.status <> 'cancelled'
     AND assignment.status IN ('pending', 'assigned')
+    AND (event.confirmation_deadline_at IS NOT NULL OR responsibility.assignment_mode = 'standard')
     AND assignment.confirmed_at IS NULL
 `
 

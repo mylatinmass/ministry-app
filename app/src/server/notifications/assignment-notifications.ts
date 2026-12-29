@@ -1335,22 +1335,25 @@ export const queueAttendanceCall = async (
   await syncAttendanceCallRosters(pool, eventId, userId)
   const result = await loadAttendanceCallRecipients(pool, eventId, userId)
   for (const row of result.rows) {
-    const conciseMessage = `Hello ${accountName(row)}. Please RSVP for ${row.title} in the Ministry App.`
+    const expected = !row.confirmation_deadline_at
+    const conciseMessage = expected
+      ? `Hello ${accountName(row)}. Attendance is expected at ${row.title}. No RSVP needed.`
+      : `Hello ${accountName(row)}. Please RSVP for ${row.title} in the Ministry App.`
     await enqueueAlert({
       subjectUserId: row.recipient_user_id,
       recipientUserId: row.recipient_user_id,
       kind: "attendance_call_published",
-      title: `Attendance requested: ${row.title}`,
+      title: expected ? `Attendance expected: ${row.title}` : `Attendance requested: ${row.title}`,
       message: [
-        `Please RSVP for ${row.title}.`,
+        expected ? `Attendance is expected at ${row.title}.` : `Please RSVP for ${row.title}.`,
         formatAssignmentDate(row.start_time),
         row.location,
         row.confirmation_deadline_at && `RSVP by ${formatAssignmentDate(row.confirmation_deadline_at)}.`,
-        "Open the Ministry App to confirm or let us know you can’t attend.",
+        expected ? "No RSVP needed. Update your availability if your plans change." : "Open the Ministry App to confirm or let us know you can’t attend.",
       ].filter(Boolean).join("\n"),
       eventId: row.event_id,
       ministryId: row.ministry_id,
-      dedupeKey: `attendance-call:${row.recipient_user_id}:${row.event_id}`,
+      dedupeKey: `attendance-call:${row.recipient_user_id}:${row.event_id}${expected ? ":expected" : ""}`,
       metadata: {
         notificationCategory: "schedule_changes",
         notificationUrl: `/?event=${row.event_id}`,
@@ -1901,7 +1904,7 @@ const buildConciseDigest = (alerts: any[], recipientName: string) => {
   if (alerts.every((alert) => alert.kind === "attendance_call_published")) {
     return withNotificationTestContext(
       alerts,
-      `Hello ${recipientName}. Please RSVP for ${alerts.length} events in the Ministry App.`,
+      `Hello ${recipientName}. Check attendance details for ${alerts.length} events in the Ministry App.`,
     )
   }
   const eventIds = new Set(
@@ -1987,7 +1990,10 @@ export const processNotificationDigests = async (attendanceRecipientUserId: stri
         recipient.notification_volunteer_opportunities_enabled,
         recipient.sms_transactional_consent_at,
         attendance_event.status AS attendance_event_status,
-        LEAST(attendance_event.start_time, attendance_event.confirmation_deadline_at) AS attendance_closes_at,
+        CASE WHEN alert.dedupe_key LIKE '%:expected' AND attendance_event.confirmation_deadline_at IS NULL
+          THEN attendance_event.start_time
+          WHEN alert.dedupe_key NOT LIKE '%:expected' THEN attendance_event.confirmation_deadline_at
+        END AS attendance_closes_at,
         telegram.chat_id
       FROM ministry_alerts alert
       LEFT JOIN events attendance_event
@@ -2196,7 +2202,7 @@ export const processNotificationDigests = async (attendanceRecipientUserId: stri
                 : emailAlerts.every((alert) => alert.kind === RSVP_DEADLINE_REMINDER)
                   ? "RSVP deadline reminders"
                   : emailAlerts.every((alert) => alert.kind === "attendance_call_published")
-                    ? `RSVP requested for ${emailAlerts.length} Ministry events`
+                    ? `Attendance updates for ${emailAlerts.length} Ministry events`
                     : `${emailAlerts.length} ministry updates`,
             text: `${buildDigest(emailAlerts)}\n\nOpen the Ministry app: ${origin}`,
             html: buildDigestHtml(emailAlerts, origin),

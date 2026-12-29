@@ -1,0 +1,1 @@
+ALTER TABLE templates ADD COLUMN IF NOT EXISTS chapel_managed BOOLEAN NOT NULL DEFAULT false;

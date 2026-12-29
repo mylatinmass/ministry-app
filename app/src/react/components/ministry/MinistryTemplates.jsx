@@ -424,6 +424,33 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated, chapel = fal
     }
   }
 
+  const promoteTemplate = async (template) => {
+    if (form.templateId === template.id && !window.confirm("Move the saved template and discard any unsaved edits?")) return
+    if (form.templateId !== template.id && !window.confirm(`Move “${template.name}” to Chapel Settings? Existing events will stay linked. Your ministry will still manage its section.`)) return
+    setIsSaving(true)
+    setErrorMessage("")
+    setMessage("")
+    try {
+      const response = await fetch(endpoint, {
+        method: "PATCH",
+        headers: requestHeaders(),
+        body: JSON.stringify({ action: "promote_to_chapel", templateId: template.id }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.message || "Unable to move template")
+      if (form.templateId === template.id) {
+        setForm(initialForm(data.ministry.id))
+        setEditingMinistryId("")
+      }
+      setMessage(result.message)
+      await loadTemplates()
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   const duplicateTemplate = async (template) => {
     setMessage("")
     setErrorMessage("")
@@ -826,19 +853,19 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated, chapel = fal
               Existing templates
             </h3>
             <p className="mb-3 text-sm text-gray-600">
-              {chapel ? "Choose any existing template to add participating ministries."
-                : "Manage shared templates and add participating ministries in Chapel Settings → Chapel templates."}
+              {chapel ? "Shared templates and templates moved here by a Super Admin appear here."
+                : "Super Admins can move a ministry template to Chapel Settings to add participating ministries."}
             </p>
             <div className="space-y-3">
               {library.templates
                 .filter((template) => template.status !== "archived")
                 .map((template) => (
+                  <div key={template.id} className="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm hover:border-[#C1A387]">
                   <button
-                    key={template.id}
                     type="button"
                     onClick={() => editTemplate(template)}
                     disabled={!template.canEdit}
-                    className="w-full rounded-xl border border-gray-100 bg-white p-4 text-left shadow-sm hover:border-[#C1A387]"
+                    className="w-full p-4 text-left"
                   >
                     <div className="flex items-start gap-3">
                       <PencilSquareIcon className="mt-0.5 size-5 shrink-0 text-[#896542]" />
@@ -855,6 +882,14 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated, chapel = fal
                       </div>
                     </div>
                   </button>
+                  {template.canPromote && (
+                    <button type="button" disabled={isSaving}
+                      className="w-full border-t border-gray-100 px-4 py-3 text-left text-sm font-semibold text-[#795535] hover:bg-[#fbf8f4] disabled:opacity-50"
+                      onClick={() => promoteTemplate(template)}>
+                      Move to Chapel
+                    </button>
+                  )}
+                  </div>
                 ))}
             </div>
           </aside>

@@ -1069,7 +1069,7 @@ Admin only: 1. Open Members, then All Members.
 
 1. As a Super Admin or owner, open Chapel Settings → Chapel templates → Manage templates.
 2. Choose the coordinating ministry.
-3. Add each participating ministry as a separate ministry block.
+3. Add each participating ministry as a separate ministry block. To share an existing ministry template, a Super Admin first selects Move to Chapel on the saved template under the ministry’s Settings → Templates. This preserves the original event links.
 4. Enter that ministry's instructions and responsibilities.
 5. Save; applying the template creates one coordinated event for all included ministries.
 

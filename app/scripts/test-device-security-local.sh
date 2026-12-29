@@ -8,4 +8,4 @@ cleanup() {
     node -e 'const dir = process.env.MINISTRY_TEST_SOCKET; if (/^\/private\/tmp\/ministry-test-[a-zA-Z0-9]+$/.test(dir)) require("node:fs").rmSync(dir, {recursive: true})'
 }
 trap cleanup EXIT
-node --test scripts/test-device-security.mjs scripts/test-roster.mjs scripts/test-attendance-defaults.mjs
+node --test scripts/test-device-security.mjs scripts/test-roster.mjs scripts/test-attendance-defaults.mjs scripts/test-template-scope.mjs

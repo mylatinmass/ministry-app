@@ -1,3 +1,4 @@
+import { chapelTemplatePredicate, hasTemplateScope } from "./scheduling/template-scope"
 import type { PoolClient } from "pg"
 import { getPool } from "./database"
 import { json } from "./request"
@@ -138,6 +139,7 @@ const normalizeRoom = (body: any) => {
 }
 
 const loadSettings = async (client: PoolClient) => {
+  const hasScope = await hasTemplateScope(client)
   const [settingsResult, observancesResult, roomsResult, templatesResult, ministriesResult, testingProfilesResult, auditResult] =
     await Promise.all([
       client.query(
@@ -165,6 +167,9 @@ const loadSettings = async (client: PoolClient) => {
           FROM templates template
           JOIN ministries ministry ON ministry.id = template.ministry_id
           WHERE template.status = 'active' AND ministry.status = 'active'
+            AND (${chapelTemplatePredicate(hasScope)} OR EXISTS (
+              SELECT 1 FROM chapel_observances existing WHERE existing.default_template_id = template.id
+            ))
           ORDER BY lower(ministry.name), lower(template.name)
         `,
       ),

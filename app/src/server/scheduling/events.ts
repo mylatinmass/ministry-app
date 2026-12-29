@@ -1,3 +1,4 @@
+import { saveRoster } from "./roster"
 import { acceptsText, expandShifts, shiftEnd, signupDetails, volunteerOptions } from "./volunteer-options"
 import { saveEventNotes } from "./event-notes"
 import { randomUUID } from "node:crypto"
@@ -6477,6 +6478,8 @@ export const updateEvent = async (
   if (body.action === "apply_matching_conflicts") {
     return applyMatchingConflictResolution(client, context, body)
   }
+
+  if (body.action === "save_roster") return saveRoster(client, context, event, body.entries)
 
   if (body.action === "record_service_outcome") {
     return recordServiceOutcome(client, context, event, body)

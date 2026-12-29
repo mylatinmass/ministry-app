@@ -1,3 +1,4 @@
+import EventRoster, { rosterPeople } from "./EventRoster"
 import { createPortal } from "react-dom"
 import VolunteerFields from "./VolunteerFields"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
@@ -121,6 +122,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const [rsvpDeadlineDraft, setRsvpDeadlineDraft] = React.useState(null)
   const [isSavingRsvpDeadline, setIsSavingRsvpDeadline] = React.useState(false)
   const [isQueueingRsvpReminder, setIsQueueingRsvpReminder] = React.useState(false)
+  const [roll, setRoll] = React.useState(null)
+  React.useEffect(() => setRoll(null), [event?.id])
   const [isDeletingEvent, setIsDeletingEvent] = React.useState(false)
   const savedAssignmentSelections = React.useRef({})
   const [isLoading, setIsLoading] = React.useState(false)
@@ -280,7 +283,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     if (closeTimer.current) window.clearTimeout(closeTimer.current)
     closeTimer.current = window.setTimeout(onClose, 300)
   }, [onClose])
-  const dialogRef = useAccessibleDialog(Boolean(event), closeDetails, () => {
+  const dialogRef = useAccessibleDialog(Boolean(event), roll ? () => setRoll(null) : closeDetails, () => {
+    if (roll) return setRoll(null)
     if (!isPresented || savingAssignmentId || savingSubstitutionId || isSendingParticipantMessage ||
         isSavingResponsibility || isSavingRsvpDeadline || isDeletingEvent) return
     if (matchingConflictPreview) return setMatchingConflictPreview(null)
@@ -1580,6 +1584,26 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     )
   }
 
+  const people = canDeleteEvent && ["published", "completed"].includes(displayedEvent.status)
+    ? rosterPeople(activeResponsibilities, displayedEvent) : []
+  const rosterButton = people.length > 0 && (
+    <button type="button" disabled={hasUnsavedChanges || isDeletingEvent || Boolean(savingAssignmentId || responsibilityForm)}
+      className="min-h-11 rounded-xl border border-[#d8c7b8] px-5 text-sm font-semibold text-[#6f4f34] disabled:opacity-50"
+      onClick={() => setRoll(people)}>Roster</button>
+  )
+  const saveRoster = async entries => {
+    const response = await fetch(getFunctionEndpoint("scheduling/events"), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${window.sessionStorage.getItem(MINISTRY_SESSION_KEY)}` },
+      body: JSON.stringify({ action: "save_roster", eventId: displayedEvent.id, entries }),
+    })
+    const result = await response.json()
+    if (!response.ok) throw new Error(result.message || "Unable to save roster")
+    setRoll(null)
+    setMessage(result.message)
+    await loadDetails()
+  }
+
   return createPortal(
     <div
       ref={dialogRef}
@@ -1603,7 +1627,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
         <p className="hidden text-xs font-semibold uppercase tracking-[0.14em] text-[#896542] sm:block">
           {ministryName}
         </p>
-        {!showSignupView && !hasAttendanceRoster && (
+        {!roll && !showSignupView && !hasAttendanceRoster && (
           <button type="button" onClick={finishEditing} disabled={Boolean(savingAssignmentId || responsibilityForm)} className="rounded-lg border border-[#d8c7b8] px-3 py-2 text-sm font-semibold text-[#6f4f34]">
             Back to event
           </button>
@@ -1620,7 +1644,10 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
 
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain">
       <main className="mx-auto w-11/12 max-w-4xl py-6 sm:py-9">
-        {showSignupView ? (
+        {roll && canDeleteEvent ? (
+          <EventRoster people={roll} title={eventDisplayName} start={start.getTime()}
+            onCancel={() => setRoll(null)} onSave={saveRoster} />
+        ) : showSignupView ? (
           <section className="mx-auto max-w-2xl">
             <h1 id="ministry-event-details-title" className="century-font text-3xl text-gray-950 sm:text-4xl">
               {eventDisplayName}
@@ -1641,6 +1668,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
               <VolunteerTaskList tasks={signupOptions} roster={roster} onToggle={updateTimeSlot} />
             ) : null}
             {substitutionOffers}
+            {rosterButton}
             {eventCanChange && (
               <button type="button" onClick={() => { setIsEditingResponsibilities(true) }} className="mt-6 rounded-lg border border-[#d8c7b8] px-4 py-2 text-sm font-semibold text-[#6f4f34]">
                 Edit
@@ -2968,6 +2996,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                 {savingAssignmentId === "batch" ? "Saving…" : "Save Changes"}
               </button>
             )}
+            {rosterButton}
             {canDeleteEvent && (
               <button
                 type="button"
@@ -2984,7 +3013,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
         )}
       </main>
       </div>
-      {(showSignupView || hasAttendanceRoster) && renderAssignmentResponseFooter()}
+      {!roll && (showSignupView || hasAttendanceRoster) && renderAssignmentResponseFooter()}
     </div>,
     document.body,
   )

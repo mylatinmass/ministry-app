@@ -79,6 +79,7 @@ const MinistryOrdoReference = ({
   const [errorMessage, setErrorMessage] = React.useState("")
   const [showVerificationNotice, setShowVerificationNotice] =
     React.useState(false)
+  const reviewRef = React.useRef(null)
   const [showDayDetails, setShowDayDetails] = React.useState(false)
   const closeVerificationNotice = React.useCallback(
     () => setShowVerificationNotice(false),
@@ -389,7 +390,14 @@ const MinistryOrdoReference = ({
       )}
     </>
   ) : null
-  const selectionRequired = reference.needsReview
+  const selectionRequired = reference.needsReview && eventReference?.canSelectMass
+  const reviewIcon = selectionRequired && (
+    <button type="button" title="Review Mass selection" aria-label="Review Mass selection"
+      className="inline-flex size-10 items-center justify-center rounded-lg text-amber-700 hover:bg-amber-50"
+      onClick={() => compact ? setShowDayDetails(true) : reviewRef.current?.focus()}>
+      <ExclamationTriangleIcon aria-hidden="true" className="size-5" />
+    </button>
+  )
   const canUpdate =
     eventReference?.canSelectMass ||
     eventReference?.canEditSacristyNotes
@@ -419,7 +427,6 @@ const MinistryOrdoReference = ({
         <CalendarDaysIcon className="mt-0.5 size-5 shrink-0 text-[#896542]" />
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-gray-900">Mass being celebrated</p>
-          {selectionRequired && <p className="text-orange-900">Select the celebration and save to confirm.</p>}
           {eventReference.canSelectMass && eventReference.selectedMassOptionId && (
             <button type="button" className="my-2 font-semibold underline" disabled={isSaving} onClick={() => saveReference(true)}>Restore automatic matching</button>
           )}
@@ -582,7 +589,8 @@ const MinistryOrdoReference = ({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {verificationNotice}
+            {reviewIcon}
+          {verificationNotice}
             {ordoLink}
             <button
               type="button"
@@ -726,6 +734,7 @@ const MinistryOrdoReference = ({
           </h2>
         </div>
         <div className="flex items-center gap-2">
+          {reviewIcon}
           {verificationNotice}
           {ordoLink}
         </div>
@@ -763,7 +772,7 @@ const MinistryOrdoReference = ({
       </div>
 
       {reader}
-      <div className="mt-4">{massDateSelector}</div>
+      <div ref={reviewRef} tabIndex={-1} className="mt-4 scroll-mt-24">{massDateSelector}</div>
 
   <div className="mt-3 space-y-3">
           {eventReference?.canSelectMass && day.massOptions.map((option) => {

@@ -1,5 +1,6 @@
 import * as React from "react"
 import {
+  ExclamationTriangleIcon,
   MusicalNoteIcon,
   BookOpenIcon,
   XMarkIcon,
@@ -70,14 +71,6 @@ export function MassReader({ reference, option }) {
   const scoreUrl = external + "&scores=1#t-" + encodeURIComponent(score)
   return (
     <div className="my-3 space-y-3 text-left">
-      {reference.needsReview && (
-        <p
-          role="alert"
-          className="rounded-xl bg-orange-50 p-3 text-sm font-semibold text-orange-900"
-        >
-          No Davie calendar match. Review this Mass in Ordo details.
-        </p>
-      )}
       <button
         type="button"
         className="inline-flex items-center gap-2 rounded-lg bg-[#795535] px-4 py-2.5 font-semibold text-white"
@@ -324,18 +317,21 @@ export function MassReviewAlerts({ onSelect }) {
   }, [])
   if (!events.length) return null
   return (
-    <aside
-      role="status"
-      className="mb-4 rounded-xl bg-orange-50 p-4 text-orange-900"
-    >
-      <h3 className="font-semibold">No Davie calendar match · Next 7 days</h3>
+    <aside role="status" className="mb-2 flex flex-wrap gap-2">
+      <h3 className="sr-only">Masses to review this week</h3>
       {events.map((event) => (
         <button
           type="button"
           key={event.id}
           onClick={() => onSelect(event)}
-          className="block py-2 text-left underline"
+          className="inline-flex items-center gap-1 py-2 text-left text-sm"
+          title="Review Mass selection"
         >
+          <ExclamationTriangleIcon
+            className="size-5 text-amber-700"
+            aria-hidden="true"
+          />
+          <span className="sr-only">Review Mass selection for </span>
           {new Date(event.start_time).toLocaleString("en-US", {
             timeZone: "America/New_York",
             weekday: "short",

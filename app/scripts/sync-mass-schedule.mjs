@@ -7,8 +7,7 @@ import {
 
 const { Client } = pg
 
-const DEFAULT_SOURCE_URL =
-  "https://script.google.com/macros/s/AKfycbzTgfDwfVyJNQBkCnE6gVSMwxjDybeoFZiMGSSH-MOmd62HAYgiZ-6emkzwiqUmr7Mkhg/exec"
+import { DEFAULT_SOURCE_URL } from "../src/server/scheduling/davie-schedule.mjs"
 const DEFAULT_LITURGICAL_DAYS_URL =
   "https://drive.google.com/uc?export=download&id=1YoY6iGwzwydIjPqIJmmsYNipHO4lOA0Z"
 

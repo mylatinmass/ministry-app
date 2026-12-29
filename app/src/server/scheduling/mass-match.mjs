@@ -1,3 +1,21 @@
+import { davieDays, findDavieEntry } from "./davie-schedule.mjs"
+
+// An unavailable feed (undefined) is distinct from a verified mismatch (null).
+export async function resolveMass(event, date, options, loadDays = davieDays) {
+  const imported = event.schedule_source_key && event.schedule_source_payload
+  if (!event.start_time) return imported ? chooseMass(event, options) : null
+  const days = await loadDays()
+  // The parish publishes a rolling calendar. Outside its range, defer review.
+  if (
+    !days?.some((day) => day?.dayYMD <= date) ||
+    !days.some((day) => day?.dayYMD >= date)
+  ) {
+    return imported ? chooseMass(event, options) : undefined
+  }
+  const source = findDavieEntry(event, date, days)
+  return source ? matchCelebration(source, options) : null
+}
+
 const normalize = (value) =>
   String(value || "")
     .normalize("NFD")
@@ -13,8 +31,20 @@ const normalize = (value) =>
 export function chooseMass(event, options) {
   const source = event.schedule_source_payload
   if (!options.length || !source || !event.schedule_source_key) return null
+  return matchCelebration(source, options)
+}
+
+function matchCelebration(source, options) {
+  if (!options.length) return null
   // Prefer an individual service description over a shared day heading.
-  for (const raw of [source.description, source.eventName]) {
+  // A rite alongside Mass does not change the proper. Keep named celebrations intact.
+  const description = source.description
+    ?.replace(
+      /\s*\((?:with\s+)?(?:blessing of candles|benediction|(?:\d+\s+hours?\s+)?adoration)\)\s*$/i,
+      "",
+    )
+    ?.replace(/^noon\s+(?=low mass)/i, "")
+  for (const raw of [description, source.eventName]) {
     if (!raw) continue
     if (options.some((item) => item.group === "3missa")) {
       const group = /midnight|at night|first mass/i.test(raw)
@@ -43,7 +73,7 @@ export function chooseMass(event, options) {
   }
   if (options.some((item) => item.group === "3missa")) return null
   // A generic scheduled service follows the calendar day. Never guess a named exception.
-  if (normalize(source.eventName) || normalize(source.description)) return null
+  if (normalize(source.eventName) || normalize(description)) return null
   return options[0]
 }
 

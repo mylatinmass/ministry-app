@@ -1,4 +1,4 @@
-import { chooseMass } from "./mass-match.mjs"
+import { resolveMass } from "./mass-match.mjs"
 import { readTexts } from "./mass-texts.mjs"
 import { createHash } from "node:crypto"
 import ordo from "./sspx-ordo.mjs"
@@ -392,12 +392,13 @@ async function unmatchedMasses(events: any[]) {
       // A network outage is not a mismatched celebration.
     }
   }))
-  return events.filter(event => {
-    if (!event.schedule_source_key || !event.schedule_source_payload) return true
+  const conflicts = await Promise.all(events.map(async event => {
     const date = toDateKey(event.start_time)
     const day = days.get(date)
-    return day && !chooseMass(event,ordo.toMinistryDay({day},date).massOptions)
-  }).map(({id,title,start_time}) => ({id,title,start_time}))
+    return day && (await resolveMass(event, date, ordo.toMinistryDay({ day }, date).massOptions)) === null
+  }))
+  return events.filter((_, index) => conflicts[index])
+    .map(({id,title,start_time}) => ({id,title,start_time}))
 }
 
 const loadEventAccess = async (
@@ -765,7 +766,8 @@ export const handleOrdo = async (request: Request) => {
       if (url.searchParams.has("review")) {
         if (context.isEmailLinkSession || !(await canReviewMasses(client,context.user))) return json({events:[]})
         const result = await client.query(`
-          SELECT e.id,e.title,e.start_time,e.schedule_source_key,e.schedule_source_payload
+          SELECT e.id,e.title,e.start_time,e.schedule_source_key,e.schedule_source_payload,
+            e.schedule_event_type,t.name AS template_name,t.system_key AS template_system_key
           FROM events e LEFT JOIN templates t ON t.id=e.template_id
           LEFT JOIN event_ordo_selections s ON s.event_id=e.id
           WHERE e.status='published' AND e.end_time>now() AND e.start_time<now()+INTERVAL '7 days'
@@ -865,7 +867,7 @@ export const handleOrdo = async (request: Request) => {
         WHERE mm.user_id=$1 AND mm.status='active' AND m.status='active' AND m.slug='schola' LIMIT 1`,[context.user.id])
       const manual = event?.selectedMassOptionId || (event?.celebrationType && event.celebrationType !== "event_date")
       const automatic = access?.isMassEvent && !requestedDate && !manual
-        ? chooseMass(access.event, day.massOptions) : null
+        ? await resolveMass(access.event, liturgicalDate, day.massOptions) : null
       const chosen = event?.selectedMassOptionId || automatic?.id
       const active = day.massOptions.find((item: any) => item.id === chosen) || event?.selectedMassOption || day.massOptions[0]
       // A Sunday external solemnity can have its own feast date and rubrics.
@@ -880,7 +882,7 @@ export const handleOrdo = async (request: Request) => {
       return json({
         day, event: url.searchParams.has("current") ? null : event, currentMass: Boolean(eventId && url.searchParams.has("current")), canSeeChants: Boolean(schola.rowCount), profileId: context.user.id,
         activeOption: active,
-        needsReview: Boolean(!url.searchParams.has("current") && access?.canSelectMass && !requestedDate && !manual && !automatic && day.dataSource === "sspx_ordo"),
+        needsReview: Boolean(!url.searchParams.has("current") && access?.canSelectMass && !requestedDate && !manual && automatic === null && day.dataSource === "sspx_ordo"),
       })
     }
 

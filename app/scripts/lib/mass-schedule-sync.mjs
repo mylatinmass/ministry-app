@@ -1,3 +1,4 @@
+import { normalizeClock } from "../../src/server/scheduling/davie-schedule.mjs"
 import crypto from "node:crypto"
 
 export const MASS_SCHEDULE_SOURCE = "mylatinmass.mass_schedule"
@@ -12,22 +13,6 @@ const SYSTEM_TEMPLATE_KEYS = {
 
 const cleanText = (value, maximum = 5000) =>
   typeof value === "string" ? value.trim().slice(0, maximum) : ""
-
-const normalizeClock = (value) => {
-  const match = cleanText(value, 30)
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .match(/^(\d{1,2}):(\d{2})\s*([ap]m)$/)
-  if (!match) throw new Error(`Unsupported Mass Schedule time: ${value}`)
-  let hour = Number(match[1])
-  const minute = Number(match[2])
-  if (hour < 1 || hour > 12 || minute < 0 || minute > 59) {
-    throw new Error(`Invalid Mass Schedule time: ${value}`)
-  }
-  if (hour === 12) hour = 0
-  if (match[3] === "pm") hour += 12
-  return { hour, minute, key: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}` }
-}
 
 const zonedParts = (instant, timeZone) => {
   const parts = new Intl.DateTimeFormat("en-US", {

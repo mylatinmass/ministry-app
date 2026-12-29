@@ -3,7 +3,10 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import ts from "typescript"
 import { runInNewContext } from "node:vm"
-import { chooseMass } from "../src/server/scheduling/mass-match.mjs"
+import {
+  chooseMass,
+  resolveMass,
+} from "../src/server/scheduling/mass-match.mjs"
 import { readTexts } from "../src/server/scheduling/mass-texts.mjs"
 import ordo from "../src/server/scheduling/sspx-ordo.mjs"
 
@@ -200,3 +203,83 @@ test(
     await client.query("ROLLBACK")
   },
 )
+
+test("Davie matches recurring Masses by chapel date, time and type without an import", async () => {
+  const date = "2027-01-03"
+  const options = [{ id: "holy-name", label: "Most Holy Name of Jesus" }]
+  const event = {
+    title: "Sunday High Mass",
+    start_time: "2027-01-03T16:00:00Z",
+  }
+  const rows = [
+    { time: "7:00 am", description: "Low Mass" },
+    { time: "10:30 am", description: "Confessions | Rosary" },
+    { time: "11:00 am", description: "Sung Mass" },
+  ]
+  const lookup = (changes = {}, masses = rows) =>
+    resolveMass({ ...event, ...changes }, date, options, async () => [
+      { dayYMD: date, masses },
+    ])
+  assert.equal(await lookup(), options[0])
+  assert.equal(
+    await lookup({
+      title: "Sunday Low Mass",
+      start_time: "2027-01-03T12:00:00Z",
+    }),
+    options[0],
+  )
+  assert.equal(await lookup({ title: "Sunday Low Mass" }), null)
+  assert.equal(await lookup({ start_time: "2027-01-03T16:30:00Z" }), null)
+  assert.equal(await lookup({}, [...rows, rows[2]]), null)
+  assert.equal(await lookup({}, [{ ...rows[2], skip: true }]), null)
+  assert.equal(
+    await lookup({}, [
+      { ...rows[2], description: "Sung Mass - Votive Mass of St Joseph" },
+    ]),
+    null,
+  )
+  assert.equal(
+    await resolveMass(event, date, options, async () => undefined),
+    undefined,
+  )
+  assert.equal(
+    await resolveMass(scheduled("High Mass"), date, options, assert.fail),
+    options[0],
+  )
+})
+
+test("the same matcher handles later Sundays, seasonal time changes and imported events", async () => {
+  const options = [{ id: "sunday", label: "Quinquagesima Sunday" }]
+  for (const [date, hour] of [
+    ["2027-02-07", "16"],
+    ["2027-03-28", "15"],
+  ]) {
+    const mass = {
+      title: "Sunday High Mass",
+      start_time: date + "T" + hour + ":00:00Z",
+    }
+    const days = async () => [
+      {
+        dayYMD: date,
+        masses: [
+          { time: "11:00 am", description: "Sung Mass (Blessing of Candles) " },
+        ],
+      },
+    ]
+    assert.equal(await resolveMass(mass, date, options, days), options[0])
+    const imported = { ...mass, ...scheduled("Votive Mass") }
+    assert.equal(await resolveMass(imported, date, options, days), options[0])
+    assert.equal(
+      await resolveMass(mass, date, options, async () => [
+        { dayYMD: "2027-01-10", masses: [] },
+      ]),
+      undefined,
+    )
+    assert.equal(
+      await resolveMass(mass, date, options, async () => [
+        { dayYMD: date, masses: [] },
+      ]),
+      null,
+    )
+  }
+})

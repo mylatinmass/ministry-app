@@ -1,3 +1,4 @@
+import { groupAttendanceSelector } from "./group-attendance"
 import { matchTemplateRows } from "./template-matching"
 import { saveRoster } from "./roster"
 import { acceptsText, expandShifts, shiftEnd, signupDetails, volunteerOptions } from "./volunteer-options"
@@ -1798,17 +1799,24 @@ export const syncAllAvailableMemberAssignments = async (
   const responsibilities = await client.query(
     `
       SELECT id, COALESCE(ministry_id, $2) AS ministry_id,
-        assignment_mode, required_ministry_level_id, required_group_id
+        assignment_mode, required_ministry_level_id, required_group_id,
+        EXISTS (SELECT 1 FROM ministry_groups g
+          WHERE g.id = responsibility.required_group_id AND g.automatic_membership) AS automatic_group
       FROM event_responsibilities responsibility
       WHERE event_id = $1
         AND assignment_mode = ANY($3)
         AND status <> 'cancelled'
         AND NOT (${isAttendanceCall})
+      ORDER BY automatic_group, responsibility.sort_order, responsibility.id
     `,
     [event.id, event.ministry_id, EXPECTED_ATTENDANCE_MODES],
   )
   let added = 0
   let removed = 0
+  // Leave historical rosters and explicit RSVP responses intact.
+  const selectGroupMembers = !event.confirmation_deadline_at && new Date(event.start_time).getTime() > Date.now()
+    ? groupAttendanceSelector()
+    : null
   const newlyRegisteredUserIds = new Set<string>()
   for (const responsibility of responsibilities.rows) {
     const eligible = responsibility.assignment_mode === "source_event_assignees"
@@ -1980,13 +1988,14 @@ export const syncAllAvailableMemberAssignments = async (
         responsibility.required_group_id,
       ],
       )
-    const eligibleIds = await filterAvailableMemberIds(
+    const availableIds = await filterAvailableMemberIds(
       client,
       eligible.rows.map((row) => row.id),
       responsibility.ministry_id,
       event.start_time,
       event.end_time,
     )
+    const eligibleIds = selectGroupMembers?.(responsibility, availableIds) ?? availableIds
     const existing = await client.query(
       `
         SELECT id, user_id, status

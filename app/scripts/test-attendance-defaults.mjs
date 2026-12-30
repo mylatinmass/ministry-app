@@ -179,3 +179,21 @@ test("two attendance groups retain separate event rows when a template is reappl
     [undefined],
   )
 })
+
+import { groupAttendanceSelector } from "../src/server/scheduling/group-attendance.ts"
+
+test("explicit group members appear once when the other group automatically includes everyone", () => {
+  const select = groupAttendanceSelector()
+  const schola = {
+    ministry_id: "music",
+    assignment_mode: "all_available_members",
+    required_group_id: "schola",
+  }
+  const choir = { ...schola, required_group_id: "choir", automatic_group: true }
+  const all = Array.from({ length: 12 }, (_, i) => String(i))
+  assert.deepEqual(select(schola, all.slice(0, 5)), all.slice(0, 5))
+  assert.deepEqual(select(choir, all), all.slice(5))
+  assert.deepEqual(select({ ...choir, ministry_id: "other" }, all), all)
+  assert.deepEqual(select({ ...choir, assignment_mode: "standard" }, all), all)
+  assert.deepEqual(groupAttendanceSelector()(choir, all), all)
+})

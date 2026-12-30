@@ -1,3 +1,4 @@
+import { attendanceMode, changeAttendanceMode } from "../../utils/attendanceMode"
 import useSwipeBack from "../../hooks/useSwipeBack"
 import VolunteerFields from "./VolunteerFields"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
@@ -182,15 +183,8 @@ const MinistryTemplates = ({ data, activeAction, onTemplateCreated, chapel = fal
       ...current,
       responsibilities: current.responsibilities.map((responsibility) =>
         responsibility.clientId === clientId
-          ? field === "assignmentMode" && value === "all_available_members"
-            ? {
-                ...responsibility,
-                assignmentMode: value,
-                name: "Expected ministry attendance",
-                quantityNeeded: 1,
-                substitutionAllowed: false,
-                isRequired: false,
-              }
+          ? field === "assignmentMode"
+            ? changeAttendanceMode(responsibility, value)
             : { ...responsibility, [field]: value }
           : responsibility,
       ),
@@ -907,6 +901,7 @@ export function MinistryBlock({
   addResponsibility, updateResponsibility, removeResponsibility, changeResponsibilityMinistry,
   eventEditor = false, publicOnly = false, allowPublic = false, privateEvent = false, renderExtra,
 }) {
+  const groups = library.ministries.find(m => m.id === block.ministryId)?.groups || []
   const responsibilities = form.responsibilities.filter(
     (responsibility) =>
       responsibility.ministryId === block.ministryId,
@@ -969,12 +964,12 @@ export function MinistryBlock({
           className="h-10 rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-[#896542]"
         />
       </div>
-      {(library.ministries.find((ministry) => ministry.id === block.ministryId)?.groups || []).length > 0 && (
+      {groups.length > 0 && (
         <fieldset className="mt-4 rounded-xl border border-gray-100 p-3">
           <legend className="px-1 text-sm font-semibold text-gray-700">Event audience</legend>
           <p className="mb-2 text-xs text-gray-500">Leave every group unchecked to include the whole ministry.</p>
           <div className="flex flex-wrap gap-4">
-            {library.ministries.find((ministry) => ministry.id === block.ministryId).groups.map((group) => (
+            {groups.map((group) => (
               <label key={group.id} className="flex items-center gap-2 text-sm text-gray-700">
                 <input type="checkbox" checked={(block.groupIds || []).includes(group.id)} onChange={(event) => updateBlock(block.ministryId, "groupIds", event.target.checked ? [...(block.groupIds || []), group.id] : (block.groupIds || []).filter((id) => id !== group.id))} />
                 {group.name}
@@ -991,7 +986,27 @@ export function MinistryBlock({
               key={responsibility.clientId}
               className="rounded-xl border border-gray-100 p-4"
             >
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_0.9fr_0.8fr_0.4fr_auto] [&>*]:min-w-0">
+              <div className={responsibility.assignmentMode === "all_available_members"
+                ? "grid grid-cols-[1fr_auto] gap-3 [&>*]:min-w-0"
+                : "grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_1.2fr_1fr_0.5fr_auto] [&>*]:min-w-0"}>
+                <select
+                  disabled={responsibility.isPublicAssignment || privateEvent}
+                  value={attendanceMode(responsibility)}
+                  onChange={(event) =>
+                    updateResponsibility(
+                      responsibility.clientId,
+                      "assignmentMode",
+                      event.target.value,
+                    )
+                  }
+                  aria-label={`Assignment mode for ${responsibility.name || "responsibility"}`}
+                  className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
+                >
+                  <option value="standard">{responsibility.isPublicAssignment ? "Public volunteer" : "Specific position"}</option>
+                  <option value="all_available_members">All ministry members</option>
+                  <option value="all_group_members" disabled={!groups.length}>All group members</option>
+                </select>
+                {responsibility.assignmentMode !== "all_available_members" && <>
                 <input
                   value={responsibility.name}
                   onChange={(event) =>
@@ -1002,13 +1017,11 @@ export function MinistryBlock({
                     )
                   }
                   required
-                  disabled={responsibility.assignmentMode === "all_available_members"}
                   placeholder="Responsibility name"
                   className="h-10 rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-[#896542]"
                 />
                 <select
                   aria-label="Responsibility type"
-                  disabled={responsibility.assignmentMode === "all_available_members"}
                   value={responsibility.responsibilityType}
                   onChange={(event) =>
                     updateResponsibility(
@@ -1025,22 +1038,6 @@ export function MinistryBlock({
                   <option value="food">Food or supply</option>
                   <option value="time_slot">Time slot</option>
                 </select>
-                <select
-                  disabled={responsibility.isPublicAssignment || privateEvent}
-                  value={responsibility.assignmentMode || "standard"}
-                  onChange={(event) =>
-                    updateResponsibility(
-                      responsibility.clientId,
-                      "assignmentMode",
-                      event.target.value,
-                    )
-                  }
-                  aria-label={`Assignment mode for ${responsibility.name || "responsibility"}`}
-                  className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
-                >
-                  <option value="standard">{responsibility.isPublicAssignment ? "Public volunteer" : "Specific position"}</option>
-                  <option value="all_available_members">Expected ministry attendance</option>
-                </select>
                 {responsibility.responsibilityType !== "time_slot" && (
                 <input
                   type="number"
@@ -1055,10 +1052,10 @@ export function MinistryBlock({
                   }
                   placeholder="Quantity"
                   aria-label="Quantity needed" max={eventEditor ? 100 : undefined} required
-                  disabled={responsibility.assignmentMode === "all_available_members"}
                   className="h-10 rounded-lg border border-gray-200 px-3 text-sm"
                 />
                 )}
+                </>}
                 <button
                   type="button"
                   onClick={() =>
@@ -1073,6 +1070,12 @@ export function MinistryBlock({
                 </button>
               </div>
               {responsibility.responsibilityType === "food" && <p className="mt-2 text-sm text-gray-600">Total needed · {responsibility.quantityNeeded} units. Volunteers can bring part of the total.</p>}
+              {responsibility.assignmentMode === "all_available_members" && (
+                <p className="mt-2 text-sm text-gray-600">Includes all available members in the event audience who meet the selected criteria. Levels include higher ranks.</p>
+              )}
+              {block.groupIds?.length > 0 && responsibility.requiredGroupId && !block.groupIds.includes(responsibility.requiredGroupId) && (
+                <p role="alert" className="mt-2 text-sm text-amber-800">Only members who also belong to the selected event audience qualify. Include this group above or clear the audience to include everyone.</p>
+              )}
               <VolunteerFields item={responsibility} change={(key, value) => updateResponsibility(responsibility.clientId, key, value)} />
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <select
@@ -1098,8 +1101,9 @@ export function MinistryBlock({
                   ))}
                 </select>
                 {!responsibility.isPublicAssignment && <>
-  {(library.ministries.find((ministry) => ministry.id === responsibility.ministryId)?.groups || []).length > 0 && (
+                {attendanceMode(responsibility) !== "all_available_members" && groups.length > 0 && (
                   <select
+                    required={attendanceMode(responsibility) === "all_group_members"}
                     value={responsibility.requiredGroupId || ""}
                     onChange={(event) =>
                       updateResponsibility(
@@ -1113,8 +1117,8 @@ export function MinistryBlock({
                     }`}
                     className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm"
                   >
-                    <option value="">No group required</option>
-                    {library.ministries.find((ministry) => ministry.id === responsibility.ministryId).groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+                    <option value="" disabled={attendanceMode(responsibility) === "all_group_members"}>{attendanceMode(responsibility) === "all_group_members" ? "Choose group" : "No group required"}</option>
+                    {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
                   </select>
                 )}
                 <div
@@ -1193,12 +1197,11 @@ export function MinistryBlock({
                       onChange={e => updateResponsibility(responsibility.clientId, "approvalRequired", e.target.checked)} />
                     Require signup approval
                   </label>
-                ) : <><label className="flex items-center gap-2 text-sm text-gray-600">
+                ) : responsibility.assignmentMode !== "all_available_members" && <><label className="flex items-center gap-2 text-sm text-gray-600">
                   <input
                     type="checkbox"
                     checked={responsibility.isRequired}
-                    disabled={responsibility.assignmentMode === "all_available_members"}
-                    onChange={(event) =>
+                      onChange={(event) =>
                       updateResponsibility(
                         responsibility.clientId,
                         "isRequired",
@@ -1215,8 +1218,7 @@ export function MinistryBlock({
                     role="switch"
                     aria-checked={responsibility.substitutionAllowed !== false}
                     aria-label={`Substitutions for ${responsibility.name || "responsibility"}`}
-                    disabled={responsibility.assignmentMode === "all_available_members"}
-                    onClick={() =>
+                      onClick={() =>
                       updateResponsibility(
                         responsibility.clientId,
                         "substitutionAllowed",

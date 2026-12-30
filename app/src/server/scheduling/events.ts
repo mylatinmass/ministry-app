@@ -119,6 +119,9 @@ const normalizeSignupCode = (value: unknown) =>
   cleanText(value, 64).toLowerCase()
 
 const normalizeEventResponsibility = (body: any) => {
+  if (body.groupAttendance && !cleanText(body.requiredGroupId, 100)) {
+    throw Object.assign(new Error("Choose a group for attendance."), { status: 400 })
+  }
   const name = cleanText(body.name, 250)
   const responsibilityType = body.responsibilityType === "open" ? "task" : RESPONSIBILITY_TYPES.has(
     body.responsibilityType,

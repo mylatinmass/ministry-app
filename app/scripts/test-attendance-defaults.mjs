@@ -32,7 +32,8 @@ test(
       'active'::text status, now() joined_at FROM ministries m, ministry_accounts a;
     CREATE TEMP TABLE event_responsibilities AS SELECT gen_random_uuid() id, id event_id, ministry_id,
       'open'::text status, 'all_available_members'::text assignment_mode, 'Expected ministry attendance'::text name,
-      null::uuid template_responsibility_id, 1000 sort_order, 0 relative_start_minutes FROM events;
+      null::uuid template_responsibility_id, 1000 sort_order, 0 relative_start_minutes,
+      null::uuid required_group_id, null::uuid required_ministry_level_id FROM events;
     CREATE TEMP TABLE event_ministries(id uuid, event_id uuid, ministry_id uuid);
     CREATE TEMP TABLE event_ministry_groups(event_ministry_id uuid,group_id uuid);
     CREATE TEMP TABLE ministry_group_members(group_id uuid,ministry_member_id uuid);
@@ -61,6 +62,18 @@ test(
         )
       ).rows.map((row) => row.first_name)
     }
+    // Adding a qualified row after a broad call can give it a sort order above 1000.
+    for (const field of ["required_group_id", "required_ministry_level_id"]) {
+      await db.query(
+        `UPDATE event_responsibilities SET ${field}=gen_random_uuid() WHERE event_id=$1`,
+        [id],
+      )
+      assert.deepEqual(await roster(), [])
+      await db.query(
+        `UPDATE event_responsibilities SET ${field}=null WHERE event_id=$1`,
+        [id],
+      )
+    }
     assert.deepEqual(await roster(), ["3"])
     const notices = await loadAttendanceCallRecipients(db, id, null)
     assert.equal(notices.rowCount, 1)
@@ -85,3 +98,45 @@ test(
     assert.deepEqual(await roster(), [])
   },
 )
+
+import {
+  attendanceMode,
+  changeAttendanceMode,
+  rosterHeading,
+} from "../src/react/utils/attendanceMode.js"
+
+test("group attendance survives reload and can switch to a level-only roster", () => {
+  const group = changeAttendanceMode(
+    {
+      assignmentMode: "standard",
+      requiredLevelId: "four",
+      quantityNeeded: 4,
+    },
+    "all_group_members",
+  )
+  assert.equal(attendanceMode(group), "all_group_members")
+  const saved = {
+    assignmentMode: group.assignmentMode,
+    requiredGroupId: "schola",
+    requiredLevelId: group.requiredLevelId,
+  }
+  assert.equal(attendanceMode(saved), "all_group_members")
+  assert.equal(
+    rosterHeading({
+      ...saved,
+      requiredGroupName: "Schola",
+      requiredLevelRank: 4,
+    }),
+    "Schola · Level 4+",
+  )
+  assert.equal(rosterHeading({ ...saved, requiredGroupName: "Choir" }), "Choir")
+  const ministry = changeAttendanceMode(saved, "all_available_members")
+  assert.equal(ministry.requiredGroupId, "")
+  assert.equal(ministry.requiredLevelId, "four")
+  assert.equal(rosterHeading({ ...ministry, requiredLevelRank: 4 }), "Level 4+")
+  assert.equal(rosterHeading(ministry), "All ministry members")
+  const position = changeAttendanceMode(saved, "standard")
+  assert.equal(position.requiredGroupId, "schola")
+  assert.equal(position.name, "")
+  assert.equal(attendanceMode(position), "standard")
+})

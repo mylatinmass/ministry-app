@@ -1,3 +1,4 @@
+import { changeAttendanceMode } from "../../utils/attendanceMode"
 import useSwipeBack from "../../hooks/useSwipeBack"
 import { deadlineLead, recurringDeadline } from "./recurringDeadline.mjs"
 import { ministryFetch as fetch } from "../../utils/deviceSession"
@@ -765,7 +766,7 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
       templateId,
       title: current.title || template?.name || "",
       participationType: template?.participationType || current.participationType,
-      useTemplatePositions: ["volunteers", "both"].includes(template?.participationType) || current.useTemplatePositions,
+      useTemplatePositions: Boolean(template),
       visibility: privateByDefault ? "private" : current.visibility,
       roomIds:
         data.ministry?.slug === "priests" && current.roomIds.length === 0
@@ -843,14 +844,11 @@ const MinistryEvents = ({ data: workspaceData, activeAction, onEventSelect, mini
     setForm((current) => ({
       ...current,
       inlineResponsibilities: current.inlineResponsibilities.map((item) =>
-        item.key === key ? {
+        item.key === key ? field === "assignmentMode" ? changeAttendanceMode(item, value) : {
           ...item, [field]: value,
           ...(["ministryId", "requiredLevelId", "requiredGroupId", "assignmentMode"].includes(field)
             ? { preferredAssigneeUserId: "" } : {}),
           ...(field === "ministryId" ? { requiredLevelId: "", requiredGroupId: "" } : {}),
-          ...(field === "assignmentMode" && value === "all_available_members"
-            ? { name: "Expected ministry attendance", quantityNeeded: 1, responsibilityType: "position", isRequired: false, substitutionAllowed: false }
-            : {}),
         } : item,
       ),
     }))

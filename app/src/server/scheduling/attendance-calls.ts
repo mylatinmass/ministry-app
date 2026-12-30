@@ -8,6 +8,8 @@ export const isAttendanceCall = `
   AND responsibility.sort_order >= 1000
   AND (
     (responsibility.assignment_mode = 'all_available_members'
+      AND responsibility.required_group_id IS NULL
+      AND responsibility.required_ministry_level_id IS NULL
       AND responsibility.name = 'Expected ministry attendance')
     OR (responsibility.assignment_mode = 'all_active_members'
       AND responsibility.name = 'Expected all-member attendance')

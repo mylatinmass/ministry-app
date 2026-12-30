@@ -69,6 +69,9 @@ const normalizeResponsibilities = (
 ): ResponsibilityInput[] =>
   (Array.isArray(value) ? value : [])
     .map((responsibility: any, index: number) => {
+      if (responsibility.groupAttendance && !cleanText(responsibility.requiredGroupId, 100)) {
+        throw Object.assign(new Error("Choose a group for attendance."), { status: 400 })
+      }
       const assignmentMode: ResponsibilityInput["assignmentMode"] =
         responsibility.assignmentMode === "all_available_members"
           ? "all_available_members"

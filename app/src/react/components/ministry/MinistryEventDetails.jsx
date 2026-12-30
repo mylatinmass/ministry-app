@@ -1,3 +1,4 @@
+import { attendanceMode, changeAttendanceMode, rosterHeading } from "../../utils/attendanceMode"
 import EventRoster, { rosterPeople } from "./EventRoster"
 import { createPortal } from "react-dom"
 import VolunteerFields from "./VolunteerFields"
@@ -393,6 +394,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
   const canAddPublicVolunteer = canManageEvent &&
     displayedEvent.visibility !== "private" &&
     ["volunteers", "both"].includes(displayedEvent.participation_type)
+  const formMode = attendanceMode(responsibilityForm || {})
+  const formGroups = (details?.groups || []).filter(group => group.ministryId === responsibilityForm?.ministryId)
   const editingPublicVolunteer = responsibilityForm?.ministryId === "public_volunteers"
   const eventDisplayName =
     displayedEvent.title?.trim() || displayedEvent.template_name?.trim() || "Event"
@@ -2349,7 +2352,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
               className="mt-5 rounded-xl border border-gray-100 p-4"
             >
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="text-sm font-semibold text-gray-700">
+                {formMode === "standard" && (<label className="text-sm font-semibold text-gray-700">
                   Responsibility
                   <input
                     value={responsibilityForm.name}
@@ -2359,7 +2362,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     required
                     className="mt-2 h-10 w-full rounded-lg border border-gray-200 px-3 font-normal outline-none focus:border-[#896542]"
                   />
-                </label>
+                </label>)}
                 <label className="text-sm font-semibold text-gray-700">
                   Who can fill this?
                   <select
@@ -2371,6 +2374,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                         ministryId,
                         requiredLevelId: "",
                         requiredGroupId: "",
+                        groupAttendance: false,
                         assignmentMode: ministryId === "public_volunteers" ? "standard" : current.assignmentMode,
                       }))
                     }}
@@ -2393,7 +2397,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     ))}
                   </select>
                 </label>
-                <label className="text-sm font-semibold text-gray-700">
+                {formMode === "standard" && (<label className="text-sm font-semibold text-gray-700">
                   Type
                   <select
                     value={responsibilityForm.responsibilityType}
@@ -2411,44 +2415,22 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     <option value="food">Food or supply</option>
                     <option value="time_slot">Time slot</option>
                   </select>
-                </label>
+                </label>)}
                 {(editingPublicVolunteer || responsibilityForm.responsibilityType === "time_slot") && <VolunteerFields item={responsibilityForm} change={updateResponsibilityField} />}
                 {!editingPublicVolunteer && (
                 <label className="text-sm font-semibold text-gray-700">
                   Assignment mode
                   <select
-                    value={responsibilityForm.assignmentMode || "standard"}
+                    value={formMode}
                     onChange={(event) => {
-                      const assignmentMode = event.target.value
-                      setResponsibilityForm((current) => ({
-                        ...current,
-                        assignmentMode,
-                        name:
-                          isExpectedAttendanceMode(assignmentMode)
-                            ? assignmentMode === "source_event_assignees"
-                              ? "Expected source event roster"
-                              : assignmentMode === "all_active_members"
-                                ? "Expected all-member attendance"
-                                : "Expected ministry attendance"
-                            : current.name,
-                        quantityNeeded:
-                          isExpectedAttendanceMode(assignmentMode)
-                            ? 1
-                            : current.quantityNeeded,
-                        substitutionAllowed:
-                          isExpectedAttendanceMode(assignmentMode)
-                            ? false
-                            : current.substitutionAllowed,
-                        isRequired:
-                          isExpectedAttendanceMode(assignmentMode)
-                            ? false
-                            : current.isRequired,
-                      }))
+                      const mode = event.target.value
+                      setResponsibilityForm(current => changeAttendanceMode(current, mode))
                     }}
                     className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 font-normal"
                   >
-                    <option value="standard">Standard position</option>
-                    <option value="all_available_members">Expected ministry attendance</option>
+                    <option value="standard">Specific position</option>
+                    <option value="all_available_members">All ministry members</option>
+                    <option value="all_group_members" disabled={!formGroups.length}>All group members</option>
                     <option value="all_active_members">Expected all active members (Super Admin)</option>
                     {displayedEvent.source_event_id && (
                       <option value="source_event_assignees">Expected source event roster</option>
@@ -2456,7 +2438,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                   </select>
                 </label>
                 )}
-                {responsibilityForm.responsibilityType !== "time_slot" && (
+                {formMode === "standard" && responsibilityForm.responsibilityType !== "time_slot" && (
                 <label className="text-sm font-semibold text-gray-700">
                   Quantity
                   <input
@@ -2478,7 +2460,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                 )}
                 {!editingPublicVolunteer && (
                 <label className="text-sm font-semibold text-gray-700">
-                  Required ministry level
+                  Minimum ministry level
                   <select
                     value={responsibilityForm.requiredLevelId || ""}
                     onChange={(event) =>
@@ -2504,10 +2486,11 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                   </select>
                 </label>
                 )}
-                {(details?.groups || []).filter((group) => group.ministryId === responsibilityForm.ministryId).length > 0 && (
+                {(formMode === "standard" || formMode === "all_group_members") && formGroups.length > 0 && (
                   <label className="text-sm font-semibold text-gray-700">
                     Required group
                     <select
+                      required={formMode === "all_group_members"}
                       value={responsibilityForm.requiredGroupId || ""}
                       onChange={(event) =>
                         updateResponsibilityField(
@@ -2517,8 +2500,8 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                       }
                       className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 font-normal"
                     >
-                      <option value="">No group required</option>
-                      {(details?.groups || []).filter((group) => group.ministryId === responsibilityForm.ministryId).map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+                      <option value="" disabled={formMode === "all_group_members"}>{formMode === "all_group_members" ? "Choose group" : "No group required"}</option>
+                      {formGroups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
                     </select>
                   </label>
                 )}
@@ -2562,7 +2545,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                   />
                 </label>
                 <div className="flex flex-wrap gap-4 sm:col-span-2">
-                  {!editingPublicVolunteer && (
+                  {!editingPublicVolunteer && formMode === "standard" && (
                   <label className="flex items-center gap-2 text-sm text-gray-600">
                     <input
                       type="checkbox"
@@ -2594,7 +2577,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                     Leader approval required
                   </label>
                   )}
-                  {!editingPublicVolunteer && (
+                  {!editingPublicVolunteer && formMode === "standard" && (
                   <label className="flex items-center gap-3 text-sm font-semibold text-gray-600">
                     <button
                       type="button"
@@ -2730,7 +2713,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <p className="font-semibold text-gray-900">
-                                {isAttendanceRoster ? "Attendance" : responsibility.name}
+                                {rosterHeading(responsibility)}
                               </p>
                               {!isAttendanceRoster &&
                                 !responsibility.summaryOnly &&
@@ -2743,6 +2726,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                             {!isAttendanceRoster && !responsibility.summaryOnly && (
                             <p className="mt-1 text-sm text-gray-500">
                               {`${responsibility.responsibilityType.replaceAll("_", " ")} · ${responsibility.assignedQuantity}/${responsibility.unlimitedCapacity ? "Unlimited" : responsibility.quantityNeeded} assigned`}
+                              {responsibility.requiredGroupName && ` · ${responsibility.requiredGroupName}`}
                               {responsibility.requiredLevelName
                                 ? ` · Requires ${responsibility.requiredLevelName} or higher`
                                 : ""}

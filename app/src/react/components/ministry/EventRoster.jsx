@@ -1,3 +1,4 @@
+import { rosterHeading } from "../../utils/attendanceMode"
 import * as React from "react"
 import { CheckCircleIcon } from "@heroicons/react/24/outline"
 
@@ -17,7 +18,7 @@ export function rosterPeople(responsibilities, event) {
       const person = people.get(key)
       person.expected ||= !event.confirmation_deadline_at &&
         ["all_available_members", "all_active_members", "source_event_assignees"].includes(role.assignmentMode)
-      person.roles.push(role.name)
+      person.roles.push(rosterHeading(role))
       person.entries.push(item)
       person.confirmed ||= ["confirmed", "completed"].includes(item.status)
       person.present ||= item.serviceOutcome === "served"

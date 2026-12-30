@@ -706,7 +706,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
     }
   }
 
-  const declineAssignment = async (assignmentId) => {
+  const declineAssignment = async (assignmentId, byAdmin = false) => {
     setSavingSubstitutionId(assignmentId)
     setMessage("")
     setErrorMessage("")
@@ -718,7 +718,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
           Authorization: `Bearer ${window.sessionStorage.getItem(MINISTRY_SESSION_KEY)}`,
         },
         body: JSON.stringify({
-          action: "decline_assignment",
+          action: byAdmin ? "mark_not_coming" : "decline_assignment",
           eventId: displayedEvent.id,
           assignmentId,
         }),
@@ -2758,7 +2758,7 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                     const isConfirmed =
                                       !isUnavailable &&
                                       !isSubstitutePending &&
-                                      isConfirmedAssignment(assignment)
+                                      (isConfirmedAssignment(assignment) || (isAttendanceRoster && !rsvpDeadline))
                                     return (
                                     <div
                                       key={assignment.id}
@@ -2776,8 +2776,6 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                           className="size-5 shrink-0 text-amber-500"
                                           aria-label="Substitute requested"
                                         />
-                                      ) : isAttendanceRoster && !rsvpDeadline ? (
-                                        <span className="text-xs font-semibold text-[#795535]">Expected</span>
                                       ) : (
                                         <CheckCircleIcon
                                           className={`size-5 shrink-0 ${
@@ -2791,6 +2789,19 @@ const MinistryEventDetails = ({ event, ministryName, onClose, onClone, onIssuesR
                                         {assignment.quantity > 1 && ` × ${assignment.quantity}`}
                                         {assignment.contribution && ` — ${assignment.contribution}`}
                                       </span>
+                                      {canManage && isAttendanceRoster && !isSubstitutePending &&
+                                        ["pending", "assigned", "confirmed"].includes(assignment.status) &&
+                                        !["cancelled", "completed", "archived"].includes(displayedEvent.status) && (
+                                        <button type="button"
+                                          className="ml-auto rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                          disabled={Boolean(savingSubstitutionId)}
+                                          onClick={() => {
+                                            if (window.confirm(`Mark ${assignment.firstName} ${assignment.lastName} as not coming for ${rosterHeading(responsibility)} at this event?`)) {
+                                              declineAssignment(assignment.id, true)
+                                            }
+                                          }}
+                                        >Not coming</button>
+                                      )}
                                       {isUnavailable && (
                                         <span className="text-xs font-semibold text-red-600">
                                           Can’t make it

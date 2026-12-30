@@ -929,6 +929,7 @@ const previewTemplatePropagation = async (
        responsibility.template_responsibility_id,
        responsibility.ministry_id,
        responsibility.name AS responsibility_name,
+       responsibility.required_group_id, responsibility.required_ministry_level_id,
        responsibility.responsibility_type,
        responsibility.assignment_mode, responsibility.volunteer_options,
        responsibility.sort_order,
@@ -967,6 +968,8 @@ const previewTemplatePropagation = async (
       [
         responsibility.ministryId,
         responsibility.name.toLowerCase(),
+        ...(responsibility.assignmentMode === "all_available_members"
+          ? [responsibility.requiredGroupId, responsibility.requiredLevelId] : []),
         responsibility.responsibilityType || "position",
       ].join("|"),
       responsibility,
@@ -977,6 +980,8 @@ const previewTemplatePropagation = async (
     const key = [
       row.ministry_id,
       String(row.responsibility_name || "").toLowerCase(),
+      ...(row.assignment_mode === "all_available_members"
+        ? [row.required_group_id, row.required_ministry_level_id] : []),
       row.responsibility_type,
     ].join("|")
     const matching =

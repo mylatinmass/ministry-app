@@ -1,3 +1,4 @@
+import { matchTemplateRows } from "./template-matching"
 import { saveRoster } from "./roster"
 import { acceptsText, expandShifts, shiftEnd, signupDetails, volunteerOptions } from "./volunteer-options"
 import { saveEventNotes } from "./event-notes"
@@ -3759,6 +3760,10 @@ const declineAllMemberExpectation = async (
   event: any,
   body: any,
 ) => {
+  const byAdmin = body.action === "mark_not_coming"
+  if (byAdmin && ["completed", "archived", "cancelled"].includes(event.status)) {
+    throw Object.assign(new Error("This event is closed"), { status: 409 })
+  }
   const assignmentId = cleanText(body.assignmentId, 100)
   const assignmentResult = await client.query(
     `
@@ -3770,12 +3775,14 @@ const declineAllMemberExpectation = async (
       JOIN events event ON event.id = assignment.event_id
       WHERE assignment.id = $1
         AND assignment.event_id = $2
-        AND assignment.user_id = $3
+        AND assignment.user_id IS NOT NULL
+        AND (assignment.user_id = $3 OR $5::boolean)
+        AND responsibility.status <> 'cancelled'
         AND responsibility.assignment_mode = ANY($4)
       LIMIT 1
       FOR UPDATE
     `,
-    [assignmentId, event.id, context.user.id, EXPECTED_ATTENDANCE_MODES],
+    [assignmentId, event.id, context.user.id, EXPECTED_ATTENDANCE_MODES, byAdmin],
   )
   const assignment = assignmentResult.rows[0]
   if (!assignment) {
@@ -3783,6 +3790,7 @@ const declineAllMemberExpectation = async (
       status: 404,
     })
   }
+  if (byAdmin) await requireMinistryAccess(client, context.user, assignment.ministry_id, true)
   if (!["pending", "assigned", "confirmed"].includes(assignment.status)) {
     throw Object.assign(new Error("This attendance response is already recorded"), {
       status: 409,
@@ -3793,7 +3801,7 @@ const declineAllMemberExpectation = async (
     [assignment.id],
   )
   await writeSchedulingAudit(client, context, {
-    action: "event.expected_member_cannot_attend",
+    action: byAdmin ? "event.admin_marked_not_coming" : "event.expected_member_cannot_attend",
     entityType: "responsibility_assignment",
     entityId: assignment.id,
     ministryId: assignment.ministry_id,
@@ -3801,7 +3809,7 @@ const declineAllMemberExpectation = async (
     afterData: { status: "declined" },
     metadata: { eventId: event.id },
   })
-  return "You are no longer expected at this event"
+  return byAdmin ? "Member marked as not coming" : "You are no longer expected at this event"
 }
 
 export const createEvents = async (
@@ -4755,6 +4763,8 @@ const previewTemplateReplacement = async (
         responsibility.id,
         COALESCE(responsibility.ministry_id, event.ministry_id) AS ministry_id,
         responsibility.template_responsibility_id,
+        responsibility.assignment_mode, responsibility.required_group_id,
+        responsibility.required_ministry_level_id, responsibility.volunteer_options,
         responsibility.name,
         responsibility.responsibility_type,
         EXISTS (
@@ -4770,56 +4780,11 @@ const previewTemplateReplacement = async (
     `,
     [eventId],
   )
-  const nextKeys = new Set(
-    structure.responsibilities.map((responsibility: any) =>
-      [
-        responsibility.ministry_id,
-        responsibility.name.toLowerCase(),
-        responsibility.responsibility_type,
-      ].join("|"),
-    ),
-  )
-  const currentKeys = new Set(
-    currentResult.rows.map((responsibility) =>
-      [
-        responsibility.ministry_id,
-        responsibility.name.toLowerCase(),
-        responsibility.responsibility_type,
-      ].join("|"),
-    ),
-  )
-  const preserved = currentResult.rows.filter(
-    (responsibility) =>
-      !responsibility.template_responsibility_id ||
-      nextKeys.has(
-        [
-          responsibility.ministry_id,
-          responsibility.name.toLowerCase(),
-          responsibility.responsibility_type,
-        ].join("|"),
-      ),
-  )
-  const removed = currentResult.rows.filter(
-    (responsibility) =>
-      responsibility.template_responsibility_id &&
-      !nextKeys.has(
-        [
-          responsibility.ministry_id,
-          responsibility.name.toLowerCase(),
-          responsibility.responsibility_type,
-        ].join("|"),
-      ),
-  )
-  const added = structure.responsibilities.filter(
-    (responsibility: any) =>
-      !currentKeys.has(
-        [
-          responsibility.ministry_id,
-          responsibility.name.toLowerCase(),
-          responsibility.responsibility_type,
-        ].join("|"),
-      ),
-  )
+  const next = expandShifts(structure.responsibilities)
+  const matches = matchTemplateRows(currentResult.rows, next, event.ministry_id)
+  const preserved = currentResult.rows.filter(row => !row.template_responsibility_id || matches.includes(row))
+  const removed = currentResult.rows.filter(row => row.template_responsibility_id && !matches.includes(row))
+  const added = next.filter((_: any, index: number) => !matches[index])
   return {
     currentTemplateId: event.template_id,
     currentTemplateVersion: event.template_version,
@@ -6493,7 +6458,7 @@ export const updateEvent = async (
     return recordServiceOutcome(client, context, event, body)
   }
 
-  if (body.action === "decline_all_member_expectation") {
+  if (body.action === "decline_all_member_expectation" || body.action === "mark_not_coming") {
     return declineAllMemberExpectation(client, context, event, body)
   }
 
@@ -6530,37 +6495,15 @@ export const updateEvent = async (
       `,
       [eventId],
     )
-    const currentByTemplateId = new Map(
-      currentResponsibilities.rows
-        .filter((responsibility) => responsibility.template_responsibility_id)
-        .map((responsibility) => [
-          [responsibility.template_responsibility_id, responsibility.volunteer_options?.index ?? 0].join("|"),
-          responsibility,
-        ]),
-    )
-    const currentByKey = new Map(
-      currentResponsibilities.rows.map((responsibility) => [
-        [
-          responsibility.ministry_id || event.ministry_id,
-          responsibility.name.toLowerCase(), responsibility.volunteer_options?.index ?? 0,
-          responsibility.responsibility_type,
-        ].join("|"),
-        responsibility,
-      ]),
-    )
+    const nextRows = expandShifts(structure.responsibilities)
+    const matches = matchTemplateRows(currentResponsibilities.rows, nextRows, event.ministry_id)
     const retainedIds = new Set<string>()
     const added: string[] = []
     const preserved: string[] = []
     const cancelledAssignmentIds: string[] = []
 
-    for (const responsibility of expandShifts(structure.responsibilities)) {
-      const key = [
-        responsibility.ministry_id,
-        responsibility.name.toLowerCase(), responsibility.volunteer_options?.index ?? 0,
-        responsibility.responsibility_type,
-      ].join("|")
-      const existing =
-        currentByTemplateId.get([responsibility.id, responsibility.volunteer_options?.index ?? 0].join("|")) || currentByKey.get(key)
+    for (const [index, responsibility] of nextRows.entries()) {
+      const existing = matches[index]
       if (existing) {
         if (
           (existing.assignment_mode || "standard") !==

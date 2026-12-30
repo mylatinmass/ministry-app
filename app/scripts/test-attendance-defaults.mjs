@@ -140,3 +140,42 @@ test("group attendance survives reload and can switch to a level-only roster", (
   assert.equal(position.name, "")
   assert.equal(attendanceMode(position), "standard")
 })
+
+import { matchTemplateRows } from "../src/server/scheduling/template-matching.ts"
+
+test("two attendance groups retain separate event rows when a template is reapplied", () => {
+  const schola = {
+    id: "s",
+    ministry_id: "music",
+    name: "Expected ministry attendance",
+    assignment_mode: "all_available_members",
+    responsibility_type: "position",
+    required_group_id: "schola",
+    required_ministry_level_id: "three",
+  }
+  const choir = {
+    ...schola,
+    id: "c",
+    required_group_id: "choir",
+    required_ministry_level_id: "two",
+  }
+  const existing = { ...choir, id: "existing", template_responsibility_id: "c" }
+  const match = (next) => matchTemplateRows([existing], next, "music")
+  assert.deepEqual(match([schola, choir]), [undefined, existing])
+  assert.deepEqual(match([choir, schola]), [existing, undefined])
+  assert.deepEqual(match([{ ...choir, id: "new" }, choir]), [
+    undefined,
+    existing,
+  ])
+  assert.deepEqual(
+    match([
+      { ...choir, id: "x" },
+      { ...choir, id: "y" },
+    ]),
+    [existing, undefined],
+  )
+  assert.deepEqual(
+    match([{ ...choir, id: "x", required_ministry_level_id: "three" }]),
+    [undefined],
+  )
+})

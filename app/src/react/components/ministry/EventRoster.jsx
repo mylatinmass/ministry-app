@@ -16,7 +16,7 @@ export function rosterPeople(responsibilities, event) {
         ministry: role.ministryName, roles: [], entries: [], confirmed: false, present: false,
       })
       const person = people.get(key)
-      person.expected ||= !event.confirmation_deadline_at &&
+      person.confirmed ||= !event.confirmation_deadline_at &&
         ["all_available_members", "all_active_members", "source_event_assignees"].includes(role.assignmentMode)
       person.roles.push(rosterHeading(role))
       person.entries.push(item)
@@ -74,9 +74,8 @@ export default function EventRoster({ people, title, start, onSave, onCancel }) 
               else next.add(person.key)
               setPresent(next)
             }} />
-          {person.expected && !person.confirmed ? <span className="text-xs font-semibold">Expected</span> :
           <CheckCircleIcon className={person.confirmed ? "size-5 text-green-600" : "size-5 text-gray-300"}
-            aria-hidden="false" aria-label={person.confirmed ? "Confirmed" : "No response"} />}
+            aria-hidden="false" aria-label={person.confirmed ? "Confirmed" : "No response"} />
           <span className="font-semibold">{person.name}
             <small className="block font-normal text-gray-500">{[person.ministry, ...person.roles].filter(Boolean).join(" · ")}</small>
           </span>
